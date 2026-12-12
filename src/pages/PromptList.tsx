@@ -26,6 +26,7 @@ import {
   CheckCircle2,
   FilePenLine,
   LockKeyhole,
+  LoaderCircle,
   type LucideIcon,
 } from 'lucide-react';
 import { type Prompt, type Tag } from '../types';
@@ -206,12 +207,35 @@ export default function PromptList() {
     kind: 'success' | 'error';
     message: string;
   } | null>(null);
+  const [openStatusMenuId, setOpenStatusMenuId] = useState<string | null>(null);
 
   useEffect(() => {
     if (statusFeedback?.kind !== 'success') return;
     const timeoutId = window.setTimeout(() => setStatusFeedback(null), 4000);
     return () => window.clearTimeout(timeoutId);
   }, [statusFeedback]);
+
+  useEffect(() => {
+    if (!openStatusMenuId) return;
+
+    const closeOnOutsideClick = (event: PointerEvent) => {
+      const target = event.target;
+      if (target instanceof Element && target.closest('.admin-status-control-shell')) return;
+      setOpenStatusMenuId(null);
+    };
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      setOpenStatusMenuId(null);
+      document.getElementById(`status-trigger-${openStatusMenuId}`)?.focus();
+    };
+
+    document.addEventListener('pointerdown', closeOnOutsideClick);
+    document.addEventListener('keydown', closeOnEscape);
+    return () => {
+      document.removeEventListener('pointerdown', closeOnOutsideClick);
+      document.removeEventListener('keydown', closeOnEscape);
+    };
+  }, [openStatusMenuId]);
 
   // ── Real-time subscriptions ───────────────────────────────
   useEffect(() => {
@@ -353,6 +377,7 @@ export default function PromptList() {
     if (!isAdmin || updatingStatusId || currentState === nextState) return;
 
     const nextMeta = ADMIN_STATUS_META[nextState];
+    setOpenStatusMenuId(null);
     setUpdatingStatusId(prompt.id);
     setStatusFeedback(null);
 
@@ -813,41 +838,88 @@ export default function PromptList() {
                     </span>
                   </div>
                   {adminStatus && AdminStatusIcon && (
-                    <label
-                      className={`admin-status-control admin-status-control-${adminStatus.state} ${updatingStatusId === prompt.id ? 'is-updating' : ''}`}
-                      title={adminStatus.description}
-                      aria-busy={updatingStatusId === prompt.id}
+                    <div
+                      className={`admin-status-control-shell ${updatingStatusId === prompt.id ? 'is-updating' : ''}`}
                     >
-                      <AdminStatusIcon
-                        size={12}
-                        strokeWidth={2.2}
-                        className="admin-status-control-icon"
-                        aria-hidden="true"
-                      />
-                      <select
-                        value={adminStatus.state}
-                        onChange={event => {
-                          const nextState = event.target.value;
-                          if (isAdminPromptState(nextState)) {
-                            void updatePromptState(prompt, nextState);
-                          }
-                        }}
-                        disabled={updatingStatusId === prompt.id}
+                      <button
+                        id={`status-trigger-${prompt.id}`}
+                        type="button"
+                        className={`admin-status-control admin-status-control-${adminStatus.state}`}
+                        title={`${adminStatus.description}。點擊更改狀態。`}
                         aria-label={`快速切換「${prompt.title}」的狀態，目前為${adminStatus.label}`}
+                        aria-haspopup="menu"
+                        aria-expanded={openStatusMenuId === prompt.id}
+                        aria-controls={`status-menu-${prompt.id}`}
+                        aria-busy={updatingStatusId === prompt.id}
+                        disabled={updatingStatusId === prompt.id}
+                        onClick={() => {
+                          setOpenStatusMenuId(current => current === prompt.id ? null : prompt.id);
+                        }}
                       >
-                        {ADMIN_STATUS_ORDER.map(state => (
-                          <option key={state} value={state}>
-                            {ADMIN_STATUS_META[state].label}
-                          </option>
-                        ))}
-                      </select>
-                      <ChevronDown
-                        size={11}
-                        strokeWidth={2.4}
-                        className="admin-status-control-chevron"
-                        aria-hidden="true"
-                      />
-                    </label>
+                        <AdminStatusIcon size={12} strokeWidth={2.2} aria-hidden="true" />
+                        <span>{adminStatus.label}</span>
+                        {updatingStatusId === prompt.id ? (
+                          <LoaderCircle
+                            size={12}
+                            strokeWidth={2.2}
+                            className="admin-status-control-spinner"
+                            aria-hidden="true"
+                          />
+                        ) : (
+                          <ChevronDown
+                            size={11}
+                            strokeWidth={2.4}
+                            className={`admin-status-control-chevron ${openStatusMenuId === prompt.id ? 'is-open' : ''}`}
+                            aria-hidden="true"
+                          />
+                        )}
+                      </button>
+
+                      {openStatusMenuId === prompt.id && (
+                        <div
+                          id={`status-menu-${prompt.id}`}
+                          className="admin-status-menu"
+                          role="menu"
+                          aria-label={`更改「${prompt.title}」的狀態`}
+                        >
+                          {ADMIN_STATUS_ORDER.map(state => {
+                            const meta = ADMIN_STATUS_META[state];
+                            const OptionIcon = meta.icon;
+                            const isSelected = state === adminStatus.state;
+                            return (
+                              <button
+                                key={state}
+                                type="button"
+                                className={`admin-status-menu-option admin-status-menu-option-${state} ${isSelected ? 'is-selected' : ''}`}
+                                role="menuitemradio"
+                                aria-checked={isSelected}
+                                disabled={isSelected}
+                                onClick={() => {
+                                  document.getElementById(`status-trigger-${prompt.id}`)?.focus();
+                                  void updatePromptState(prompt, state);
+                                }}
+                              >
+                                <span className="admin-status-menu-option-icon">
+                                  <OptionIcon size={14} strokeWidth={2.2} aria-hidden="true" />
+                                </span>
+                                <span className="admin-status-menu-option-copy">
+                                  <strong>{meta.label}</strong>
+                                  <small>{meta.description}</small>
+                                </span>
+                                {isSelected && (
+                                  <Check
+                                    size={14}
+                                    strokeWidth={2.4}
+                                    className="admin-status-menu-check"
+                                    aria-hidden="true"
+                                  />
+                                )}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
                   )}
                 </div>
 

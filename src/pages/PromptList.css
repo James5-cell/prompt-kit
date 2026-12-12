@@ -488,14 +488,26 @@
   text-shadow: 0 0 8px rgba(0, 229, 255, 0.2);
 }
 
-.admin-status-control {
+.admin-status-control-shell {
   position: relative;
+  flex: 0 0 auto;
+  z-index: 4;
+}
+
+.admin-status-control {
   display: inline-flex;
   align-items: center;
+  gap: 5px;
   min-height: 28px;
-  flex: 0 0 auto;
+  padding: 3px 9px;
   border-radius: 999px;
   border: 1px solid transparent;
+  font-family: var(--font-sans);
+  font-size: 11px;
+  font-weight: 650;
+  line-height: 1.2;
+  white-space: nowrap;
+  cursor: pointer;
   transition:
     border-color 0.15s ease,
     background-color 0.15s ease,
@@ -503,59 +515,29 @@
 }
 
 .admin-status-control:hover {
-  filter: brightness(1.08);
+  filter: brightness(1.12);
 }
 
-.admin-status-control:focus-within {
+.admin-status-control:focus-visible {
   outline: 2px solid var(--primary);
   outline-offset: 2px;
 }
 
-.admin-status-control.is-updating {
+.admin-status-control-shell.is-updating {
   opacity: 0.6;
 }
 
-.admin-status-control select {
-  min-width: 76px;
-  min-height: 26px;
-  padding: 3px 24px;
-  border: 0;
-  border-radius: inherit;
-  appearance: none;
-  background: transparent;
-  color: inherit;
-  font-family: var(--font-sans);
-  font-size: 11px;
-  font-weight: 650;
-  line-height: 1.2;
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-.admin-status-control select:disabled {
+.admin-status-control:disabled {
   cursor: wait;
 }
 
-.admin-status-control select option {
-  background: #15181e;
-  color: #f4f4f5;
-}
-
-.admin-status-control-icon,
 .admin-status-control-chevron {
-  position: absolute;
-  top: 50%;
-  z-index: 1;
-  pointer-events: none;
-  transform: translateY(-50%);
+  flex: 0 0 auto;
+  transition: transform 0.16s ease;
 }
 
-.admin-status-control-icon {
-  left: 9px;
-}
-
-.admin-status-control-chevron {
-  right: 8px;
+.admin-status-control-chevron.is-open {
+  transform: rotate(180deg);
 }
 
 .admin-status-control-published {
@@ -574,6 +556,109 @@
   background: rgba(124, 58, 237, 0.13);
   color: #ddd6fe;
   border: 1px solid rgba(167, 139, 250, 0.3);
+}
+
+.admin-status-control-spinner {
+  flex: 0 0 auto;
+  animation: admin-status-spin 0.8s linear infinite;
+}
+
+.admin-status-menu {
+  position: absolute;
+  top: calc(100% + 7px);
+  right: 0;
+  z-index: 30;
+  width: 238px;
+  padding: 6px;
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  background: #11151b;
+  box-shadow: 0 14px 32px rgba(0, 0, 0, 0.42);
+}
+
+.admin-status-menu-option {
+  width: 100%;
+  min-height: 52px;
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr) 16px;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 8px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  text-align: start;
+  cursor: pointer;
+}
+
+.admin-status-menu-option:hover,
+.admin-status-menu-option:focus-visible {
+  border-color: var(--border);
+  background: rgba(255, 255, 255, 0.055);
+  outline: none;
+}
+
+.admin-status-menu-option:disabled {
+  cursor: default;
+  opacity: 1;
+}
+
+.admin-status-menu-option.is-selected {
+  background: rgba(255, 255, 255, 0.045);
+}
+
+.admin-status-menu-option-icon {
+  width: 28px;
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.045);
+}
+
+.admin-status-menu-option-published .admin-status-menu-option-icon,
+.admin-status-menu-option-published .admin-status-menu-check {
+  color: #6ee7b7;
+}
+
+.admin-status-menu-option-draft .admin-status-menu-option-icon,
+.admin-status-menu-option-draft .admin-status-menu-check {
+  color: #fcd34d;
+}
+
+.admin-status-menu-option-private .admin-status-menu-option-icon,
+.admin-status-menu-option-private .admin-status-menu-check {
+  color: #c4b5fd;
+}
+
+.admin-status-menu-option-copy {
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+
+.admin-status-menu-option-copy strong {
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.admin-status-menu-option-copy small {
+  color: var(--text-muted);
+  font-size: 10px;
+  line-height: 1.35;
+}
+
+.admin-status-menu-check {
+  justify-self: end;
+}
+
+@keyframes admin-status-spin {
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 .status-feedback {
@@ -1178,7 +1263,7 @@
   .search-input,
   .admin-status-option,
   .admin-status-control,
-  .admin-status-control select,
+  .admin-status-menu-option,
   .status-feedback-close,
   .filter-choice,
   .tag-chip-option,
