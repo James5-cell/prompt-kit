@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import {
   mkdirSync,
   mkdtempSync,
@@ -185,6 +186,33 @@ async function assertStrictSnapshotFailures() {
   });
   assert.equal(offline.prompts.length, 0);
   assert.equal(offline.source, 'offline');
+}
+
+function assertProductionCliUsesFirestoreLoader(tempRoot) {
+  const result = spawnSync(
+    process.execPath,
+    ['scripts/build-seo-snapshot.mjs'],
+    {
+      cwd: process.cwd(),
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        VERCEL_ENV: 'production',
+        FIREBASE_SERVICE_ACCOUNT: '{invalid-json',
+        SEO_SNAPSHOT_PATH: join(tempRoot, 'strict-cli-snapshot.json'),
+      },
+    }
+  );
+
+  assert.notEqual(result.status, 0);
+  assert.match(
+    result.stderr,
+    /Strict SEO build failed while querying public prompts/
+  );
+  assert.doesNotMatch(
+    result.stderr,
+    /loadPublicPrompts must be a function/
+  );
 }
 
 function assertMigrationPlanner() {
@@ -403,6 +431,7 @@ async function main() {
 
   const tempRoot = mkdtempSync(join(tmpdir(), 'prompt-kit-seo-'));
   try {
+    assertProductionCliUsesFirestoreLoader(tempRoot);
     assertReviewedMigrationPlan(tempRoot);
     assertSitemapAndPrerender(tempRoot);
   } finally {

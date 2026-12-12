@@ -194,7 +194,7 @@ export function writeSeoSnapshot(
 }
 
 export async function createSeoSnapshot({
-  loadPublicPrompts,
+  loadPublicPrompts = loadFirestorePublicPrompts,
   credentialsAvailable = hasFirebaseCredentials(),
   strict = isStrictSeoBuild(),
   now = new Date().toISOString(),
