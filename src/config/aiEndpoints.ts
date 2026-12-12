@@ -1,5 +1,5 @@
 import type { AIProvider } from '../services/aiProviders/types';
-import { normalizeAIEndpointUrl } from '../utils/aiEndpointUrl';
+import { normalizeAIEndpointUrl } from '../utils/aiEndpointUrl.js';
 
 export interface AIEndpointPreset {
   id: string;

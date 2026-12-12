@@ -86,7 +86,7 @@ const services = moduleUrl(`
 const visibility = await compiled('src/utils/promptVisibility.ts');
 const aiEndpointUrl = await compiled('src/utils/aiEndpointUrl.ts');
 const aiEndpoints = await compiled('src/config/aiEndpoints.ts', {
-  '../utils/aiEndpointUrl': aiEndpointUrl,
+  '../utils/aiEndpointUrl.js': aiEndpointUrl,
 });
 const endpointGuard = moduleUrl(`
   export class AIEndpointSafetyError extends Error {}
