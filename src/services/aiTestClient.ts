@@ -11,6 +11,7 @@ export type ExecuteChatOptions = {
   promptId: string;
   templateVariables?: Record<string, string>;
   messages: ChatMessageItem[];
+  onModel?: (provider: string, model: string) => void;
 } & (
   | { mode: 'trial'; requestId: string; trialId?: string; onTrialId: (id: string) => void }
   | { mode: 'byok'; provider: string; apiUrl?: string; model: string; apiKey: string }
@@ -36,13 +37,13 @@ export async function parseSSEResponse(
       const data = await res.json().catch(() => null);
       if (typeof data?.error === 'string') throw new Error(data.error);
     }
-    if (res.status === 504) throw new Error('模型响应超时，请稍后重试。');
-    throw new Error('试用服务未返回有效结果，请稍后重试。');
+    if (res.status === 504) throw new Error('模型回應逾時，請稍後再試。');
+    throw new Error('線上試用未傳回有效結果，請稍後再試。');
   }
 
   const reader = res.body?.getReader();
   if (!reader) {
-    throw new Error('Response body reader is not available');
+    throw new Error('瀏覽器無法讀取模型回應，請重新整理後再試。');
   }
 
   const decoder = new TextDecoder();
@@ -55,7 +56,7 @@ export async function parseSSEResponse(
     if (!payload || payload === '[DONE]') return;
     let parsed;
     try { parsed = JSON.parse(payload); }
-    catch { throw new Error('响应格式异常，请重新试用。'); }
+    catch { throw new Error('模型回應格式異常，請重新試用。'); }
     if (parsed.error) throw new Error(String(parsed.error));
     if (typeof parsed.text === 'string') {
       accumulatedText += parsed.text;
@@ -74,8 +75,8 @@ export async function parseSSEResponse(
     }
     buffer += decoder.decode();
     if (buffer.trim()) consume(buffer.trim());
-    if (!state.metadata) throw new Error('连接提前中断，当前结果可能不完整，请重新试用。');
-    if (!accumulatedText.trim()) throw new Error('模型未返回内容，请重试或缩短输入。');
+    if (!state.metadata) throw new Error('連線提前中斷，目前結果可能不完整，請重新試用。');
+    if (!accumulatedText.trim()) throw new Error('模型未傳回內容，請重試或縮短輸入。');
   } catch (error) {
     await reader.cancel().catch(() => {});
     throw error;
@@ -121,5 +122,8 @@ export async function executeChatStream(
 
   const trialId = res.headers.get('X-Prompt-Kit-Trial-Id');
   if (input.mode === 'trial' && trialId) input.onTrialId(trialId);
+  const providerUsed = res.headers.get('X-Prompt-Kit-Provider-Used');
+  const modelUsed = res.headers.get('X-Prompt-Kit-Model-Used');
+  if (providerUsed && modelUsed) input.onModel?.(providerUsed, modelUsed);
   return parseSSEResponse(res, input.mode === 'byok' ? input.provider : '', input.mode === 'byok' ? input.model : '', onChunk);
 }

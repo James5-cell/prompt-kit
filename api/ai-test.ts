@@ -119,6 +119,8 @@ function streamReply(
     'Content-Type': 'text/event-stream',
     'Cache-Control': 'no-store, no-transform',
     'X-Accel-Buffering': 'no',
+    'X-Prompt-Kit-Provider-Used': provider,
+    'X-Prompt-Kit-Model-Used': model,
   });
   if (trialId) headers.set(TRIAL_HEADER, trialId);
   return new Response(stream, { headers });

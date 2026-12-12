@@ -8,12 +8,13 @@ import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import { Icon as RiIcon } from '@iconify/react';
 import { ICON_SIZE } from '../config/iconSizes';
 import ReactMarkdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
 import { resolveReturnTo } from '../utils/returnTo';
 
 import { type Prompt, type Run } from '../types';
 import { promptService } from '../services/promptService';
 import { aiModelRegistry } from '../services/aiModelRegistry';
-import type { AIModelConfig } from '../config/aiModels';
+import { SUPPORTED_MODELS, type AIModelConfig } from '../config/aiModels';
 import { db } from '../storage/db';
 import { aiConnectionService, type AIConnectionConfig } from '../services/aiConnectionService';
 import { generateId } from '../utils/id';
@@ -47,6 +48,22 @@ const PROVIDER_LABELS: Record<AIProvider, string> = {
 };
 const PROVIDERS = Object.keys(PROVIDER_LABELS) as AIProvider[];
 const scrollBehavior = (): ScrollBehavior => window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
+const DATE_FORMATTER = new Intl.DateTimeFormat('zh-TW', {
+  year: 'numeric',
+  month: 'short',
+  day: 'numeric',
+});
+
+function formatModelName(model?: string): string {
+  if (!model) return '';
+  return SUPPORTED_MODELS.find(candidate => candidate.id === model)?.name
+    ?? model.split('/').at(-1)
+    ?? model;
+}
+
+function sanitizeAssistantText(text: string): string {
+  return text.replace(/<\/?mm:think>/gi, '').trim();
+}
 
 function interruptReply(messages: ChatMessage[]): ChatMessage[] {
   const reply = messages.at(-1);
@@ -71,17 +88,17 @@ export default function PromptRunner() {
     try {
       await loginWithGoogle();
     } catch {
-      setLoginError('登录失败，请重试。');
+      setLoginError('登入失敗，請重試。');
     } finally {
       setIsSigningIn(false);
     }
   }
 
-  if (!isAuthReady) return <div className="p-8" role="status">正在确认登录状态…</div>;
+  if (!isAuthReady) return <div className="p-8" role="status">正在確認登入狀態…</div>;
   if (!user) return <div className="p-8">
-    <p>登录后即可使用在线试用。</p>
+    <p>登入後即可使用線上試用。</p>
     {loginError && <p role="alert">{loginError}</p>}
-    <button type="button" className="btn-primary" onClick={signIn} disabled={isSigningIn}>使用 Google 登录</button>
+    <button type="button" className="btn-primary" onClick={signIn} disabled={isSigningIn}>使用 Google 登入</button>
   </div>;
 
   return <Runner key={JSON.stringify([user.uid, id])} />;
@@ -129,6 +146,12 @@ function Runner() {
   const hasAnyApiKey = mode === 'byok';
   const turnCount = mode === 'trial' ? trialTurns : messages.filter(m => m.role === 'user').length;
   const isMaxTurnsReached = mode === 'trial' && trialTurns >= MAX_TURNS;
+  const latestAssistantModel = [...messages]
+    .reverse()
+    .find(message => message.role === 'assistant' && message.modelUsed)
+    ?.modelUsed;
+  const activeModelId = latestAssistantModel || (hasAnyApiKey ? selectedModelId : '');
+  const activeModelLabel = formatModelName(activeModelId);
 
   const [isFocusMode, setIsFocusMode] = useState<boolean>(false);
   const [showTemplateDuringChat, setShowTemplateDuringChat] = useState<boolean>(false);
@@ -166,11 +189,11 @@ function Runner() {
     }
 
     const unsubscribe = promptService.subscribeToPublishedPrompt(id, loaded => {
-      if (!loaded) { clear('这条指令目前未公开。'); return; }
+      if (!loaded) { clear('這條指令目前未公開。'); return; }
       setPrompt(loaded);
       setIsFavorite(!!loaded.favorite);
       setLoadError('');
-    }, () => clear('读取失败，请检查网络后重试。'));
+    }, () => clear('讀取失敗，請檢查網路後重試。'));
 
     return () => {
       unsubscribe?.();
@@ -215,7 +238,7 @@ function Runner() {
           setSelectedModelId(model ?? '');
         }
       } catch {
-        if (active) setTestError('无法读取本机模型设置，请刷新后重试。');
+        if (active) setTestError('無法讀取本機模型設定，請重新整理後再試。');
       } finally {
         if (active) setIsInitializing(false);
       }
@@ -250,7 +273,7 @@ function Runner() {
       await promptService.toggleFavorite(prompt.id);
     } catch (err) {
       console.error('Failed to toggle favorite:', err);
-      setTestError('更新推荐状态失败，请重试。');
+      setTestError('更新推薦狀態失敗，請重試。');
     }
   };
 
@@ -260,14 +283,14 @@ function Runner() {
       await navigator.clipboard.writeText(filledTemplate ?? prompt.content);
       setCopiedPrompt(true);
       setTimeout(() => setCopiedPrompt(false), 2000);
-    } catch { setTestError('复制失败，请手动选中完整指令复制。'); }
+    } catch { setTestError('複製失敗，請手動選取完整指令後再試。'); }
   };
 
   const handleSendMessage = async (textToSend?: string) => {
     if (!prompt || !user || isInitializing || !canTryPrompt(prompt) || isRunning || requestRef.current || isMaxTurnsReached) return;
 
     const rawInput = (textToSend !== undefined ? textToSend : testInput).trim();
-    if (filledTemplate === null) { setTestError('指令变量无效，请返回详情页检查。'); return; }
+    if (filledTemplate === null) { setTestError('指令變數無效，請返回詳情頁檢查。'); return; }
     const inputError = validateTrialInput(trialPrompt!, rawInput);
     if (inputError) {
       setTestError(inputError);
@@ -316,6 +339,7 @@ function Runner() {
     };
 
     setMessages(prev => [...prev, userMessage, assistantMessage]);
+    setTestInput('');
     const startTime = Date.now();
     let trialAdmitted = false;
 
@@ -328,7 +352,7 @@ function Runner() {
       const requestProvider = activeConnection?.provider || selectedProvider;
       const requestModel = activeConnection?.model || selectedModelId;
       if (mode === 'byok' && (!apiKey || !requestModel)) {
-        throw new Error('请为所选服务商配置金钥和模型，或切换到平台试用。');
+        throw new Error('請為所選服務商設定金鑰和模型，或切換到平台試用。');
       }
 
       const idToken = await user.getIdToken();
@@ -339,6 +363,16 @@ function Runner() {
         promptId: prompt.id,
         templateVariables: templateVariables as Record<string, string> | undefined,
         messages: historyForApi,
+        onModel: (providerUsed: string, modelUsed: string) => {
+          if (controller.signal.aborted) return;
+          setMessages(prev =>
+            prev.map(message =>
+              message.id === assistantMsgId
+                ? { ...message, providerUsed, modelUsed }
+                : message
+            )
+          );
+        },
       };
       const result = await executeChatStream(
         mode === 'byok'
@@ -410,7 +444,7 @@ function Runner() {
       };
 
       void db.saveRun(run).catch(archiveError => {
-        console.warn('试用已完成，记录暂时无法保存：', archiveError);
+        console.warn('試用已完成，紀錄暫時無法儲存：', archiveError);
       });
     } catch (error: any) {
       if (controller.signal.aborted) return;
@@ -456,11 +490,11 @@ function Runner() {
     trialIdRef.current = undefined;
   };
 
-  if (loadError) return <div className="p-8" role="alert"><p>{loadError}</p><div className="flex flex-wrap gap-3 mt-4"><button className="btn-primary" onClick={() => setLoadAttempt(n => n + 1)}>重试</button><Link className="btn-secondary" to={returnTo}>返回指令库</Link></div></div>;
+  if (loadError) return <div className="p-8" role="alert"><p>{loadError}</p><div className="flex flex-wrap gap-3 mt-4"><button className="btn-primary" onClick={() => setLoadAttempt(n => n + 1)}>重試</button><Link className="btn-secondary" to={returnTo}>返回指令庫</Link></div></div>;
   if (!prompt) {
     return (
         <div className="flex justify-center items-center h-[calc(100vh-80px)] text-[var(--text-faint)] font-mono" role="status" aria-busy="true">
-        正在准备试用…
+        正在準備試用…
       </div>
     );
   }
@@ -469,7 +503,7 @@ function Runner() {
     return <div className="mx-auto flex max-w-3xl flex-col gap-5 p-6">
       <h1 className="text-2xl font-semibold text-zinc-100">{prompt.title}</h1>
       <PromptUsageNotice prompt={prompt} />
-      <div className="flex gap-3"><button className="btn-primary" onClick={handleCopyPrompt}>{copiedPrompt ? '已复制' : '复制完整指令'}</button><Link className="btn-secondary" to={`/p/${prompt.id}`} state={{ returnTo }}>查看详情</Link></div>
+      <div className="flex gap-3"><button className="btn-primary" onClick={handleCopyPrompt}>{copiedPrompt ? '已複製' : '複製完整指令'}</button><Link className="btn-secondary" to={`/p/${prompt.id}`} state={{ returnTo }}>查看詳情</Link></div>
     </div>;
   }
 
@@ -495,7 +529,7 @@ function Runner() {
         jsonLd={jsonLd}
       />
 
-      <div className={`prompt-runner max-w-4xl mx-auto p-4 pb-20 md:p-8 flex flex-col gap-6 text-[var(--text-muted)] relative z-10 ${isFocusMode ? 'focus-mode-active' : ''}`}>
+      <div className={`prompt-runner runner-shell ${messages.length > 0 || isMaxTurnsReached ? 'runner-shell-active' : 'runner-shell-setup'} p-4 pb-20 md:p-8 flex flex-col gap-6 text-[var(--text-muted)] relative z-10 ${isFocusMode ? 'focus-mode-active' : ''}`}>
         {!isFocusMode && (
           <RunnerHeader 
             title={prompt.title}
@@ -547,9 +581,10 @@ function Runner() {
                 turnCount={turnCount}
                 maxTurns={hasAnyApiKey ? 0 : MAX_TURNS}
                 provider={personalConnectionLabel}
-                model={selectedModelId}
+                activeModelLabel={activeModelLabel}
                 hasAnyApiKey={hasAnyApiKey}
                 canUseByok={hasPersonalConfig && Boolean(selectedModelId)}
+                isRunning={isRunning}
                 isFocusMode={isFocusMode}
                 setIsFocusMode={setIsFocusMode}
                 showTemplate={showTemplateDuringChat}
@@ -562,75 +597,78 @@ function Runner() {
                 onGoSettings={() => navigate('/settings')}
               />
 
-              {/* Collapsible Prompt Template Drawer */}
-              {showTemplateDuringChat && (
-                <div className="sandbox-preview-box animate-in fade-in slide-in-from-top-1 duration-150 border border-cyan-500/30">
-                  <div className="flex justify-between items-center mb-2 pb-2 border-b border-[var(--border)]">
-                    <span className="text-xs font-semibold uppercase text-cyan-400 flex items-center gap-1.5">
-                      <RiIcon icon="ri:file-code-line" width={ICON_SIZE.sm} height={ICON_SIZE.sm} />
-                      指令模板
-                    </span>
-                    <button 
-                      onClick={handleCopyPrompt}
-                      className="btn-ghost py-0.5 px-2 text-[11px] gap-1 flex items-center text-zinc-300 hover:text-white"
-                    >
-                      {copiedPrompt ? (
-                        <><RiIcon icon="ri:checkbox-circle-fill" width={ICON_SIZE.xs} height={ICON_SIZE.xs} className="text-emerald-400" /> 已複製</>
-                      ) : (
-                        <><RiIcon icon="ri:clipboard-line" width={ICON_SIZE.xs} height={ICON_SIZE.xs} /> 複製模板</>
-                      )}
-                    </button>
-                  </div>
-                  <pre className="mono-code">
-                    <code>{filledTemplate ?? prompt.content}</code>
-                  </pre>
+              <div className={`runner-workspace ${showTemplateDuringChat ? 'has-reference' : ''}`}>
+                {showTemplateDuringChat && (
+                  <aside className="runner-reference-panel animate-in fade-in slide-in-from-right-1 duration-150" aria-label="指令模板">
+                    <div className="runner-reference-header">
+                      <span className="runner-reference-title">
+                        <RiIcon icon="ri:file-code-line" width={ICON_SIZE.sm} height={ICON_SIZE.sm} />
+                        指令模板
+                      </span>
+                      <button
+                        onClick={handleCopyPrompt}
+                        className="btn-ghost runner-reference-copy"
+                      >
+                        {copiedPrompt ? (
+                          <><RiIcon icon="ri:checkbox-circle-fill" width={ICON_SIZE.xs} height={ICON_SIZE.xs} className="text-emerald-400" /> 已複製</>
+                        ) : (
+                          <><RiIcon icon="ri:clipboard-line" width={ICON_SIZE.xs} height={ICON_SIZE.xs} /> 複製</>
+                        )}
+                      </button>
+                    </div>
+                    <pre className="mono-code runner-reference-code">
+                      <code>{filledTemplate ?? prompt.content}</code>
+                    </pre>
+                  </aside>
+                )}
+
+                <div className="runner-workspace-main">
+                  {/* Multi-turn Interactive Chat Feed */}
+                  <InteractiveChatFeed
+                    messages={messages}
+                    isRunning={isRunning}
+                    testError={testError}
+                    onRetryLast={isMaxTurnsReached ? undefined : () => {
+                      setTestInput(failedInputRef.current);
+                      setTestError('');
+                      setRunStatus('已還原輸入，可檢查後重新送出。');
+                      composerRef.current?.focus();
+                    }}
+                  />
+
+                  {/* Conversion Card when reaching 5-turn demo limit */}
+                  {isMaxTurnsReached && !isRunning && (
+                    <ConversionCard
+                      promptContent={prompt.content}
+                      isAdmin={isAdmin}
+                      isFavorite={isFavorite}
+                      copiedPrompt={copiedPrompt}
+                      onToggleFavorite={handleToggleFavorite}
+                      onCopyPrompt={handleCopyPrompt}
+                      onRestart={() => handleResetChat(Boolean(testInput.trim()))}
+                      onGoSettings={() => navigate('/settings')}
+                    />
+                  )}
+
+                  {/* Bottom Continuous Floating Input Deck */}
+                  <ContinuousChatInput
+                    testInput={testInput}
+                    setTestInput={setTestInput}
+                    isRunning={isRunning}
+                    isMaxTurnsReached={isMaxTurnsReached}
+                    maxTurns={hasAnyApiKey ? 0 : MAX_TURNS}
+                    runStatus={runStatus}
+                    onSend={() => handleSendMessage(testInput)}
+                    onStop={handleStop}
+                    onInputChange={() => setTestError('')}
+                    onRestart={() => handleResetChat(Boolean(testInput.trim()))}
+                    inputRef={composerRef}
+                    turnLimitRef={turnLimitRef}
+                  />
+
+                  <div ref={chatFeedEndRef} />
                 </div>
-              )}
-
-              {/* Multi-turn Interactive Chat Feed */}
-              <InteractiveChatFeed 
-                messages={messages}
-                isRunning={isRunning}
-                testError={testError}
-                onRetryLast={isMaxTurnsReached ? undefined : () => {
-                  setTestInput(failedInputRef.current);
-                  setTestError('');
-                  setRunStatus('已還原輸入，可檢查後重新送出。');
-                  composerRef.current?.focus();
-                }}
-              />
-
-              {/* Conversion Card when reaching 5-turn demo limit */}
-              {isMaxTurnsReached && !isRunning && (
-                <ConversionCard 
-                  promptContent={prompt.content}
-                  isAdmin={isAdmin}
-                  isFavorite={isFavorite}
-                  copiedPrompt={copiedPrompt}
-                  onToggleFavorite={handleToggleFavorite}
-                  onCopyPrompt={handleCopyPrompt}
-                  onRestart={() => handleResetChat(Boolean(testInput.trim()))}
-                  onGoSettings={() => navigate('/settings')}
-                />
-              )}
-
-              {/* Bottom Continuous Floating Input Deck */}
-              <ContinuousChatInput 
-                testInput={testInput}
-                setTestInput={setTestInput}
-                isRunning={isRunning}
-                isMaxTurnsReached={isMaxTurnsReached}
-                maxTurns={hasAnyApiKey ? 0 : MAX_TURNS}
-                runStatus={runStatus}
-                onSend={() => handleSendMessage(testInput)}
-                onStop={handleStop}
-                onInputChange={() => setTestError('')}
-                onRestart={() => handleResetChat(Boolean(testInput.trim()))}
-                inputRef={composerRef}
-                turnLimitRef={turnLimitRef}
-              />
-
-              <div ref={chatFeedEndRef} />
+              </div>
             </div>
           )}
         </div>
@@ -685,14 +723,14 @@ function RunnerHeader({
         </h1>
         {usageCount !== undefined && (
           <p className="text-xs text-zinc-400 mt-1.5 flex items-center gap-2 font-normal">
-            <span>試用次數：<strong className="text-zinc-200">{usageCount}</strong></span>
+            <span>累計使用 <strong className="text-zinc-200">{usageCount}</strong> 次</span>
             {lastUsedAt && (
               <>
-                <span>•</span>
+                <span aria-hidden="true">·</span>
                 <span>
-                  上次使用：{' '}
+                  上次使用{' '}
                   <time dateTime={new Date(lastUsedAt).toISOString()} className="text-zinc-300">
-                    {new Date(lastUsedAt).toLocaleDateString()}
+                    {DATE_FORMATTER.format(lastUsedAt)}
                   </time>
                 </span>
               </>
@@ -710,14 +748,14 @@ function RunnerHeader({
               ? 'text-amber-400 border-amber-400/40 bg-amber-400/10 shadow-[0_0_12px_rgba(251,191,36,0.2)]' 
               : 'text-zinc-300 hover:text-white'
           }`}
-          title={isFavorite ? '取消首页推荐' : '加星并加入首页推荐'}
+          title={isFavorite ? '取消首頁推薦' : '加星並加入首頁推薦'}
         >
           <RiIcon 
             icon={isFavorite ? 'ri:star-fill' : 'ri:star-line'} 
             width={ICON_SIZE.sm} 
             height={ICON_SIZE.sm} 
           />
-          <span>{isFavorite ? '已推荐' : '加星推荐'}</span>
+          <span>{isFavorite ? '已推薦' : '加星推薦'}</span>
         </button>
         )}
 
@@ -726,7 +764,7 @@ function RunnerHeader({
             className="btn-secondary py-1.5 px-3.5 text-xs text-zinc-300 hover:text-white"
             onClick={onEditPrompt}
           >
-            编辑指令
+            編輯指令
           </button>
         )}
       </nav>
@@ -738,9 +776,10 @@ function PlaygroundStatusBar({
   turnCount,
   maxTurns,
   provider,
-  model,
+  activeModelLabel,
   hasAnyApiKey,
   canUseByok,
+  isRunning,
   isFocusMode,
   setIsFocusMode,
   showTemplate,
@@ -752,9 +791,10 @@ function PlaygroundStatusBar({
   turnCount: number;
   maxTurns: number;
   provider: string;
-  model: string;
+  activeModelLabel: string;
   hasAnyApiKey: boolean;
   canUseByok: boolean;
+  isRunning: boolean;
   isFocusMode: boolean;
   setIsFocusMode: (f: boolean) => void;
   showTemplate: boolean;
@@ -763,35 +803,39 @@ function PlaygroundStatusBar({
   onUseByok: () => void;
   onGoSettings: () => void;
 }) {
+  const engineLabel = activeModelLabel
+    || (hasAnyApiKey ? provider : isRunning ? '正在辨識平台模型…' : '平台模型');
+
   return (
     <div className="playground-status-bar">
       <div className="playground-progress-wrap">
         {/* Progress Pill */}
-        <div className="hud-progress-pill">
+        <div className="hud-progress-pill" aria-label={maxTurns ? `本次對話已進行 ${turnCount} 輪，共 ${maxTurns} 輪` : `本次對話已進行 ${turnCount} 輪`}>
           <RiIcon icon="ri:gamepad-line" width={ICON_SIZE.sm} height={ICON_SIZE.sm} />
-          <span>{maxTurns ? `試用：${turnCount}/${maxTurns} 輪` : `對話：${turnCount} 輪`}</span>
+          <span>{maxTurns ? `本次對話 ${turnCount}/${maxTurns} 輪` : `本次對話 ${turnCount} 輪`}</span>
           
           {/* 5-Segment Visual Glowing Dots */}
-          <div className="turn-dots ml-1" aria-hidden="true">
-            {Array.from({ length: maxTurns }).map((_, idx) => {
-              const isCompleted = idx < turnCount;
-              const isActive = idx === turnCount && turnCount < maxTurns;
-              return (
-                <div 
-                  key={idx} 
-                  className={`turn-dot ${isCompleted ? 'completed' : ''} ${isActive ? 'active' : ''}`} 
-                />
-              );
-            })}
-          </div>
+          {maxTurns > 0 && (
+            <div className="turn-dots ml-1" aria-hidden="true">
+              {Array.from({ length: maxTurns }).map((_, idx) => {
+                const isCompleted = idx < turnCount;
+                const isActive = idx === turnCount && turnCount < maxTurns;
+                return (
+                  <div
+                    key={idx}
+                    className={`turn-dot ${isCompleted ? 'completed' : ''} ${isActive ? 'active' : ''}`}
+                  />
+                );
+              })}
+            </div>
+          )}
         </div>
 
         {/* Engine Capsule */}
-        <div className="hud-engine-capsule">
-          <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
-          <span className="text-zinc-300">
-            {hasAnyApiKey ? `${provider} (${model})` : '平台免費模型（完成後顯示實際模型）'}
-          </span>
+        <div className="hud-engine-capsule" title={hasAnyApiKey ? `${provider} · 我的 API Key` : 'Prompt Kit 平台免費額度'}>
+          <span className={`hud-engine-status ${isRunning ? 'is-running' : ''}`} aria-hidden="true" />
+          <span className="hud-engine-name">{engineLabel}</span>
+          <span className="hud-engine-source">{hasAnyApiKey ? '我的 API' : '平台免費'}</span>
         </div>
       </div>
 
@@ -802,9 +846,10 @@ function PlaygroundStatusBar({
             type="button"
             onClick={canUseByok ? onUseByok : onGoSettings}
             className="hud-glass-btn"
+            title={canUseByok ? '改用我的 API Key' : '設定 API Key'}
           >
             <RiIcon icon="ri:key-2-line" width={ICON_SIZE.xs} height={ICON_SIZE.xs} />
-            <span>{canUseByok ? '改用我的 Key' : '設定 API Key'}</span>
+            <span>{canUseByok ? '改用我的 API' : '設定 API Key'}</span>
           </button>
         )}
 
@@ -818,22 +863,25 @@ function PlaygroundStatusBar({
           <span>{showTemplate ? '隱藏模板' : '查看模板'}</span>
         </button>
 
-        <button
-          onClick={onReset}
-          className="hud-glass-btn"
-          title="重新開始"
-        >
-          <RiIcon icon="ri:refresh-line" width={ICON_SIZE.xs} height={ICON_SIZE.xs} />
-          <span>重設</span>
-        </button>
+        <div className="hud-utility-actions">
+          <button
+            onClick={onReset}
+            className="hud-glass-btn hud-icon-btn"
+            title="重新開始本次對話"
+            aria-label="重新開始本次對話"
+          >
+            <RiIcon icon="ri:refresh-line" width={ICON_SIZE.sm} height={ICON_SIZE.sm} />
+          </button>
 
-        <button
-          onClick={() => setIsFocusMode(!isFocusMode)}
-          className={`hud-glass-btn ${isFocusMode ? 'active' : ''}`}
-          aria-label={isFocusMode ? '退出專注模式' : '進入專注模式'}
-        >
-          <RiIcon icon={isFocusMode ? 'ri:fullscreen-exit-line' : 'ri:fullscreen-line'} width={ICON_SIZE.sm} height={ICON_SIZE.sm} />
-        </button>
+          <button
+            onClick={() => setIsFocusMode(!isFocusMode)}
+            className={`hud-glass-btn hud-icon-btn ${isFocusMode ? 'active' : ''}`}
+            aria-label={isFocusMode ? '退出專注模式' : '進入專注模式'}
+            title={isFocusMode ? '退出專注模式' : '進入專注模式'}
+          >
+            <RiIcon icon={isFocusMode ? 'ri:fullscreen-exit-line' : 'ri:fullscreen-line'} width={ICON_SIZE.sm} height={ICON_SIZE.sm} />
+          </button>
+        </div>
       </div>
     </div>
   );
@@ -1003,7 +1051,7 @@ function InteractiveChatFeed({
       await navigator.clipboard.writeText(text);
       setCopyError(''); setCopiedMsgId(id);
       setTimeout(() => setCopiedMsgId(null), 2000);
-    } catch { setCopyError('复制失败，请手动选择内容复制。'); }
+    } catch { setCopyError('複製失敗，請手動選取內容後再試一次。'); }
   };
 
   return (
@@ -1011,20 +1059,12 @@ function InteractiveChatFeed({
       {copyError && <p role="alert" className="text-red-300 text-sm">{copyError}</p>}
       {messages.map((msg, index) => {
         if (msg.role === 'user') {
-          // Calculate user turn index
-          const userTurnIndex = messages.slice(0, index + 1).filter(m => m.role === 'user').length;
-          
           return (
             <div key={msg.id || index} className="chat-row-user animate-in fade-in duration-150">
               <div className="chat-bubble-user">
                 <div className="chat-user-header">
-                  <div className="flex items-center gap-1.5">
-                    <RiIcon icon="ri:user-3-line" width={ICON_SIZE.xs} height={ICON_SIZE.xs} />
-                    <span>你</span>
-                  </div>
-                  <span className="text-[10px] text-cyan-300/80 font-mono">
-                    第 {userTurnIndex} 轮
-                  </span>
+                  <RiIcon icon="ri:user-3-line" width={ICON_SIZE.xs} height={ICON_SIZE.xs} />
+                  <span>你</span>
                 </div>
                 <div className="whitespace-pre-wrap">{msg.content}</div>
               </div>
@@ -1032,17 +1072,23 @@ function InteractiveChatFeed({
           );
         }
 
+        const cleanContent = sanitizeAssistantText(msg.content);
+        const providerLabel = msg.providerUsed
+          ? PROVIDER_LABELS[msg.providerUsed as AIProvider] ?? msg.providerUsed
+          : '';
+        const modelLabel = msg.modelUsed
+          ? formatModelName(msg.modelUsed)
+          : providerLabel || '平台模型';
+
         return (
           <div key={msg.id || index} className="chat-row-assistant animate-in fade-in duration-200">
-            <article className="chat-bubble-assistant">
+            <article className="chat-bubble-assistant" aria-busy={msg.isStreaming || undefined}>
               {/* Modular Meta Header */}
               <header className="assistant-meta-header">
                 <div className="flex items-center gap-2.5 flex-wrap">
                   <div className="model-chip">
                     <RiIcon icon="ri:cpu-line" width={ICON_SIZE.sm} height={ICON_SIZE.sm} className="text-cyan-400" />
-                    <span className="model-chip-title">
-                      {msg.modelUsed || 'AI Model'}
-                    </span>
+                    <span className="model-chip-title">{modelLabel}</span>
                   </div>
 
                   {msg.latencyMs !== undefined && msg.latencyMs > 0 && (
@@ -1056,9 +1102,9 @@ function InteractiveChatFeed({
                 <div className="flex items-center gap-1">
                   {msg.content && !msg.isStreaming && (
                     <button
-                      onClick={() => handleCopyMessage(msg.content, msg.id)}
+                      onClick={() => handleCopyMessage(cleanContent, msg.id)}
                       className="btn-ghost py-1 px-2.5 text-[11px] gap-1 flex items-center text-zinc-400 hover:text-white transition-colors"
-                                    title="复制回复"
+                      title="複製完整回覆"
                     >
                       {copiedMsgId === msg.id ? (
                         <><RiIcon icon="ri:checkbox-circle-fill" width={ICON_SIZE.xs} height={ICON_SIZE.xs} className="text-emerald-400" /> 已複製</>
@@ -1073,19 +1119,17 @@ function InteractiveChatFeed({
               {/* Markdown Body Content with Enhanced Typography */}
               <div className="assistant-body-content">
                 {msg.isStreaming && !msg.content ? (
-                  <div className="flex flex-col gap-2.5 py-3 animate-pulse">
+                  <div className="model-loading-state animate-pulse" role="status">
                     <div className="h-3.5 bg-white/10 rounded w-1/3"></div>
                     <div className="h-3 bg-white/5 rounded w-full"></div>
                     <div className="h-3 bg-white/5 rounded w-4/5"></div>
-                    <div className="flex items-center gap-2 text-xs text-cyan-400 mt-2 font-mono">
-                      <span className="w-2 h-2 rounded-full bg-cyan-400 animate-ping"></span>
-                      AI is generating response...
-                    </div>
+                    <span className="streaming-status">模型正在準備回覆…</span>
                   </div>
                 ) : (
                   <div className="prose prose-sm prose-invert max-w-none text-zinc-200">
-                    <div className="space-y-4 text-[13.5px] leading-relaxed">
+                    <div className="assistant-copy">
                       <ReactMarkdown
+                        remarkPlugins={[remarkGfm]}
                         components={{
                           h1: ({node: _, ...props}) => (
                             <h1 className="text-base font-bold text-white mt-5 mb-2.5 pb-1.5 border-b border-white/10 flex items-center gap-2 before:content-[''] before:w-1 before:h-4 before:bg-cyan-400 before:rounded-full" {...props} />
@@ -1097,7 +1141,7 @@ function InteractiveChatFeed({
                             <h3 className="text-xs font-semibold text-zinc-300 mt-3 mb-1.5 uppercase tracking-wider" {...props} />
                           ),
                           p: ({node: _, ...props}) => (
-                            <p className="leading-relaxed mb-3.5 text-zinc-300" {...props} />
+                            <p className="leading-7 mb-4 text-zinc-300" {...props} />
                           ),
                           strong: ({node: _, ...props}) => (
                             <strong className="font-semibold text-white" {...props} />
@@ -1109,7 +1153,12 @@ function InteractiveChatFeed({
                             <ol className="list-decimal pl-5 mb-3.5 space-y-1.5 text-zinc-300" {...props} />
                           ),
                           li: ({node: _, ...props}) => (
-                            <li className="text-zinc-300 leading-normal" {...props} />
+                            <li className="text-zinc-300 leading-6" {...props} />
+                          ),
+                          table: ({node: _, ...props}) => (
+                            <div className="markdown-table-wrap">
+                              <table {...props} />
+                            </div>
                           ),
                           code: ({node: _, className, children, ...props}: any) => {
                             const match = /language-(\w+)/.exec(className || '');
@@ -1132,14 +1181,14 @@ function InteractiveChatFeed({
                                     <div className="macos-dot dot-yellow"></div>
                                     <div className="macos-dot dot-green"></div>
                                   </div>
-                                  <span className="uppercase text-[10px] tracking-wider text-zinc-500">
+                                  <span className="codeblock-language">
                                     {match ? match[1] : 'code'}
                                   </span>
                                   <button
                                     onClick={() => handleCopyMessage(content, `${msg.id}-code`)}
                                     className="code-copy-button hover:text-white transition-colors"
-                                    aria-label={copiedMsgId === `${msg.id}-code` ? '代码已复制' : '复制代码'}
-                                    title={copiedMsgId === `${msg.id}-code` ? '代码已复制' : '复制代码'}
+                                    aria-label={copiedMsgId === `${msg.id}-code` ? '程式碼已複製' : '複製程式碼'}
+                                    title={copiedMsgId === `${msg.id}-code` ? '程式碼已複製' : '複製程式碼'}
                                   >
                                     <RiIcon icon="ri:clipboard-line" width={12} height={12} />
                                   </button>
@@ -1151,24 +1200,31 @@ function InteractiveChatFeed({
                             );
                           },
                           blockquote: ({node: _, ...props}) => (
-                            <blockquote className="border-l-2 border-cyan-400/70 bg-cyan-950/20 pl-4 py-2 my-3.5 rounded-r-lg text-zinc-300 italic text-sm" {...props} />
+                            <blockquote className="border-l border-cyan-400/70 bg-cyan-950/20 pl-4 py-2 my-3.5 rounded-r-lg text-zinc-300 italic text-sm" {...props} />
                           ),
                         }}
                       >
-                        {msg.content}
+                        {cleanContent}
                       </ReactMarkdown>
 
                       {msg.isStreaming && (
-                        <div className="flex items-center gap-2 text-xs text-cyan-400 mt-3 font-mono">
-                          <span className="w-1.5 h-1.5 rounded-full bg-cyan-400 animate-ping"></span>
-                          Streaming response...
-                        </div>
+                        <span className="streaming-status" role="status">
+                          <span className="streaming-caret" aria-hidden="true" />
+                          正在生成回覆…
+                        </span>
                       )}
 
                       {!msg.isStreaming && msg.finishReason === 'length' && (
-                        <div className="flex items-center gap-2 text-xs text-amber-400 mt-3 bg-amber-950/30 border border-amber-500/30 p-2.5 rounded-lg">
+                        <div className="response-note response-note-warning" role="status">
                           <RiIcon icon="ri:error-warning-line" width={ICON_SIZE.md} height={ICON_SIZE.md} className="shrink-0 text-amber-400" />
-                          <span>Output was truncated due to model max token limit.</span>
+                          <span>回覆已達模型長度上限，內容可能不完整。</span>
+                        </div>
+                      )}
+
+                      {!msg.isStreaming && msg.finishReason === 'interrupted' && (
+                        <div className="response-note response-note-interrupted" role="status">
+                          <RiIcon icon="ri:stop-circle-line" width={ICON_SIZE.md} height={ICON_SIZE.md} className="shrink-0" />
+                          <span>回覆未完成。你可以繼續追問，或按「重設」重新開始。</span>
                         </div>
                       )}
                     </div>
@@ -1232,6 +1288,9 @@ function ContinuousChatInput({
   turnLimitRef: React.RefObject<HTMLDivElement | null>;
 }) {
   const [isFocused, setIsFocused] = useState(false);
+  const helperText = isRunning
+    ? '可用「停止生成」中止'
+    : runStatus || 'Enter 送出 · Shift + Enter 換行';
 
   if (isMaxTurnsReached && !isRunning) {
     return (
@@ -1251,12 +1310,14 @@ function ContinuousChatInput({
   }
 
   return (
-    <div className={`floating-input-deck ${isFocused ? 'focused' : ''}`}>
+    <div className={`floating-input-deck ${isFocused ? 'focused' : ''} ${isRunning ? 'is-busy' : ''}`}>
       <textarea
         className="deck-textarea"
         ref={inputRef}
         aria-label="輸入追問或新的文字片段"
-        placeholder="輸入追問或新的文字片段…"
+        aria-describedby="runner-composer-help"
+        aria-busy={isRunning || undefined}
+        placeholder={isRunning ? '模型正在回覆，完成後可繼續追問。' : '輸入追問或新的文字片段…'}
         value={testInput}
         onChange={(e) => { setTestInput(e.target.value); onInputChange(); }}
         onKeyDown={(e) => {
@@ -1272,11 +1333,13 @@ function ContinuousChatInput({
       />
 
       <div className="deck-footer">
-        <p className="text-xs text-zinc-400" aria-hidden="true">{runStatus}</p>
+        <p id="runner-composer-help" className="deck-helper-text" aria-live="polite">
+          {helperText}
+        </p>
 
         <button
           type="button"
-          className={isRunning ? 'btn-secondary runner-stop' : 'deck-send-btn'}
+          className={isRunning ? 'runner-stop' : 'deck-send-btn'}
           onClick={isRunning ? onStop : onSend}
         >
           <RiIcon icon={isRunning ? 'ri:stop-fill' : 'ri:send-plane-fill'} width={ICON_SIZE.xs} height={ICON_SIZE.xs} />
@@ -1316,10 +1379,10 @@ function ConversionCard({
           </div>
           <div>
             <h3 className="text-base font-bold text-white tracking-tight m-0">
-              5 轮互动试用已完成
+              5 輪互動試用已完成
             </h3>
             <p className="text-xs text-zinc-300 mt-1 m-0">
-              你已体验这条指令的多轮效果。可复制指令、配置模型或重新开始：
+              你已體驗這條指令的多輪效果。可複製指令、設定模型或重新開始：
             </p>
           </div>
         </div>
@@ -1327,7 +1390,7 @@ function ConversionCard({
 
       {/* 4-Card Action Grid */}
       <div className="conversion-grid">
-        {/* 管理员推荐 */}
+        {/* 管理員推薦 */}
         {isAdmin && (
         <button type="button"
           onClick={onToggleFavorite}
@@ -1343,18 +1406,18 @@ function ConversionCard({
           </div>
           <div className="conversion-action-content">
             <span className="conversion-action-title flex items-center gap-1.5">
-              {isFavorite ? '已加入首页推荐' : '加星并加入首页推荐'}
-              {isFavorite && <span className="text-[10px] text-amber-400 font-normal">(已保存)</span>}
+              {isFavorite ? '已加入首頁推薦' : '加星並加入首頁推薦'}
+              {isFavorite && <span className="text-[10px] text-amber-400 font-normal">（已儲存）</span>}
             </span>
             <span className="conversion-action-desc">
-              管理员加星的指令会进入首页精选。
+              管理員加星的指令會進入首頁精選。
             </span>
           </div>
         </button>
 
         )}
 
-        {/* 2. 复制完整 Prompt */}
+        {/* 2. 複製完整 Prompt */}
         <button type="button"
           onClick={onCopyPrompt}
           className="conversion-action-item group"
@@ -1368,15 +1431,15 @@ function ConversionCard({
           </div>
           <div className="conversion-action-content">
             <span className="conversion-action-title">
-              {copiedPrompt ? '已复制到剪贴板！' : '复制完整 Prompt 模版'}
+              {copiedPrompt ? '已複製到剪貼簿' : '複製完整 Prompt 模板'}
             </span>
             <span className="conversion-action-desc">
-              一键带走完整设定，直接粘贴到 ChatGPT 或 Claude 使用。
+              一鍵帶走完整設定，直接貼到 ChatGPT 或 Claude 使用。
             </span>
           </div>
         </button>
 
-        {/* 3. 配置个人 API Key */}
+        {/* 3. 設定個人 API Key */}
         <button type="button"
           onClick={onGoSettings}
           className="conversion-action-item group border-cyan-500/30 hover:border-cyan-400/60"
@@ -1386,11 +1449,11 @@ function ConversionCard({
           </div>
           <div className="conversion-action-content">
             <span className="conversion-action-title text-cyan-400 flex items-center gap-1">
-              配置个人 API Key
+              設定個人 API Key
               <RiIcon icon="ri:arrow-right-line" width={ICON_SIZE.xs} height={ICON_SIZE.xs} />
             </span>
             <span className="conversion-action-desc">
-              前往模型设置连接个人 Key，解锁无轮次限制与自由模型切换。
+              前往模型設定連接個人 Key，解除輪次限制並可自由切換模型。
             </span>
           </div>
         </button>
@@ -1405,10 +1468,10 @@ function ConversionCard({
           </div>
           <div className="conversion-action-content">
             <span className="conversion-action-title">
-              清空并重新试玩
+              清空並重新試玩
             </span>
             <span className="conversion-action-desc">
-              重置对话历史，以新的输入变量开启新一轮沙盒体验。
+              重設對話紀錄，以新的輸入變數開啟下一輪沙盒體驗。
             </span>
           </div>
         </button>
