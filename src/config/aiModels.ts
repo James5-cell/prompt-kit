@@ -19,11 +19,10 @@ export const SUPPORTED_MODELS: AIModelConfig[] = [
   { id: 'gemini-pro', name: 'Gemini Pro (Legacy)', provider: 'gemini' },
   
   // OpenAI Models
-  { id: 'gpt-4o', name: 'GPT-4o', provider: 'openai' },
-  { id: 'gpt-4o-mini', name: 'GPT-4o Mini', provider: 'openai' },
-  { id: 'gpt-4-turbo', name: 'GPT-4 Turbo', provider: 'openai' },
-  { id: 'gpt-4', name: 'GPT-4', provider: 'openai' },
-  { id: 'gpt-3.5-turbo', name: 'GPT-3.5 Turbo', provider: 'openai' },
+  { id: 'gpt-6.2-sol', name: 'GPT-6.2 Sol', provider: 'openai' },
+  { id: 'gpt-6.3-astra', name: 'GPT-6.3 Astra', provider: 'openai' },
+  { id: 'gpt-6-luna', name: 'GPT-6 Luna', provider: 'openai' },
+  { id: 'gpt-6.1-terra', name: 'GPT-6.1 Terra', provider: 'openai' },
   
   // NVIDIA Models
   { id: 'nvidia/nemotron-3.5-lightning-30b-a3b', name: 'Nemotron 3.5 Lightning 30B', provider: 'nvidia' },

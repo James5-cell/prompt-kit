@@ -33,12 +33,10 @@ export const DEFAULT_AI_CONFIG: AIProviderConfig[] = [
     id: 'openai',
     name: 'OpenAI (GPT)',
     models: [
-      { id: 'gpt-4o', name: 'GPT-4o' },
-      { id: 'chatgpt-4o-latest', name: 'ChatGPT-4o Latest' },
-      { id: 'gpt-4o-mini', name: 'GPT-4o Mini' },
-      { id: 'gpt-4-turbo', name: 'GPT-4 Turbo' },
-      { id: 'gpt-4', name: 'GPT-4' },
-      { id: 'gpt-3.5-turbo', name: 'GPT-3.5 Turbo' },
+      { id: 'gpt-6.2-sol', name: 'GPT-6.2 Sol' },
+      { id: 'gpt-6.3-astra', name: 'GPT-6.3 Astra' },
+      { id: 'gpt-6-luna', name: 'GPT-6 Luna' },
+      { id: 'gpt-6.1-terra', name: 'GPT-6.1 Terra' },
     ],
   },
   {

@@ -15,7 +15,7 @@ export const AI_ENDPOINT_PRESETS: AIEndpointPreset[] = [
     label: 'OpenAI',
     url: 'https://api.openai.com/v1',
     provider: 'openai',
-    models: ['gpt-4o', 'gpt-4o-mini', 'gpt-4-turbo'],
+    models: ['gpt-6.2-sol', 'gpt-6.3-astra', 'gpt-6-luna', 'gpt-6.1-terra'],
     keyUrl: 'https://platform.openai.com/api-keys',
   },
   {

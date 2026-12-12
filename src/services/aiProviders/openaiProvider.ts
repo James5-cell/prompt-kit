@@ -20,11 +20,10 @@ export class OpenAIProvider implements IAIProvider {
 
   getAvailableModels(): string[] {
     return [
-      'gpt-4o',
-      'gpt-4o-mini',
-      'gpt-4-turbo',
-      'gpt-4',
-      'gpt-3.5-turbo',
+      'gpt-6.2-sol',
+      'gpt-6.3-astra',
+      'gpt-6-luna',
+      'gpt-6.1-terra',
     ];
   }
 
@@ -43,7 +42,7 @@ export class OpenAIProvider implements IAIProvider {
       };
     }
 
-    const model = options?.model || 'gpt-4o-mini';
+    const model = options?.model || 'gpt-6.2-sol';
 
     try {
       const response = await fetch(`${this.baseUrl}/chat/completions`, {
