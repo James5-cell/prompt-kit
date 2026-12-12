@@ -130,6 +130,16 @@ export class PromptService {
       id,
       updatedAt: Date.now(),
     };
+    if (
+      isPublishedStatus(updated.status)
+      && updated.visibility === 'public'
+      && updated.isDeleted !== true
+    ) {
+      // Legacy records may not have the soft-delete field. Normalize it during
+      // publication so every publication path matches the public query rule.
+      exactUpdates.isDeleted = false;
+      updated.isDeleted = false;
+    }
     const publishesToPublic = isPublishedStatus(updated.status) && updated.visibility === 'public';
     const needsValidation =
       publishesToPublic

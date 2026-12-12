@@ -46,19 +46,22 @@ const ADMIN_STATUS_ORDER: AdminPromptState[] = ['published', 'draft', 'private']
 
 const ADMIN_STATUS_VALUES: Record<
   AdminPromptState,
-  Pick<Prompt, 'status' | 'visibility'>
+  Pick<Prompt, 'status' | 'visibility' | 'isDeleted'>
 > = {
   published: {
     status: 'published',
     visibility: 'public',
+    isDeleted: false,
   },
   draft: {
     status: 'draft',
     visibility: 'public',
+    isDeleted: false,
   },
   private: {
     status: 'private',
     visibility: 'private',
+    isDeleted: false,
   },
 };
 
@@ -387,6 +390,9 @@ export default function PromptList() {
         ADMIN_STATUS_VALUES[nextState],
         prompt.updatedAt,
       );
+      if (getAdminPromptState(updated) !== nextState) {
+        throw new Error('狀態沒有真正更新，請重新載入後再試。');
+      }
       setPrompts(current => current.map(item => item.id === prompt.id ? updated : item));
       setStatusFeedback({
         kind: 'success',
