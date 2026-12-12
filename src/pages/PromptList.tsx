@@ -23,8 +23,12 @@ import {
   X,
   BookOpen,
   SlidersHorizontal,
+  CheckCircle2,
+  FilePenLine,
+  LockKeyhole,
+  type LucideIcon,
 } from 'lucide-react';
-import { type Prompt, type Tag, type PromptStatus } from '../types';
+import { type Prompt, type Tag } from '../types';
 import { promptService } from '../services/promptService';
 import { tagService } from '../services/tagService';
 import { useAuth } from '../auth/AuthContext';
@@ -35,33 +39,51 @@ import './PromptList.css';
 
 const TAG_SHOW_LIMIT = 7;
 
-type AdminPromptState = 'published' | 'draft' | 'private' | 'archived';
+type AdminPromptState = 'published' | 'draft' | 'private';
 
-const ADMIN_STATUS_META: Record<AdminPromptState, { label: string; detail: string }> = {
-  published: { label: '已發佈', detail: '公開可見' },
-  draft: { label: '草稿', detail: '尚未公開' },
-  private: { label: '私有', detail: '僅管理員' },
-  archived: { label: '已封存', detail: '不對外顯示' },
+const ADMIN_STATUS_ORDER: AdminPromptState[] = ['published', 'draft', 'private'];
+
+const ADMIN_STATUS_META: Record<
+  AdminPromptState,
+  { label: string; description: string; icon: LucideIcon }
+> = {
+  published: {
+    label: '已發佈',
+    description: '目前會出現在公開指令庫',
+    icon: CheckCircle2,
+  },
+  draft: {
+    label: '草稿',
+    description: '尚未發佈，目前不會出現在公開指令庫',
+    icon: FilePenLine,
+  },
+  private: {
+    label: '私有',
+    description: '僅管理員可見',
+    icon: LockKeyhole,
+  },
 };
 
 function getAdminPromptState(prompt: Prompt): AdminPromptState {
-  if (prompt.isDeleted === true || prompt.status === 'archived') return 'archived';
   if (prompt.status === 'private' || prompt.visibility === 'private' || prompt.visibility === 'team') return 'private';
-  if (prompt.status === 'published' || prompt.status === 'active') return 'published';
+  if (isPublicPrompt(prompt)) return 'published';
   return 'draft';
 }
 
 function getAdminPromptStatusMeta(prompt: Prompt) {
   const state = getAdminPromptState(prompt);
-  const needsPublicationFix = state === 'published' && !isPublicPrompt(prompt);
-  const detail = needsPublicationFix ? '未公開' : ADMIN_STATUS_META[state].detail;
   return {
     state,
-    label: ADMIN_STATUS_META[state].label,
-    detail,
-    needsPublicationFix,
-    description: `${ADMIN_STATUS_META[state].label}，${detail}`,
+    ...ADMIN_STATUS_META[state],
   };
+}
+
+function isAdminLibraryPrompt(prompt: Prompt): boolean {
+  return prompt.isDeleted !== true && prompt.status !== 'archived';
+}
+
+function isAdminPromptState(value: string | null): value is AdminPromptState {
+  return value !== null && ADMIN_STATUS_ORDER.includes(value as AdminPromptState);
 }
 
 export default function PromptList() {
@@ -83,7 +105,6 @@ export default function PromptList() {
   const [prompts, setPrompts]               = useState<Prompt[]>([]);
   const [adminDataUid, setAdminDataUid]     = useState<string | null>(null);
   const [allTags, setAllTags]               = useState<Tag[]>([]);       // for color metadata only
-  const [selectedAdminStatus, setSelectedAdminStatus] = useState<PromptStatus | 'all'>('all');
   const [searchParams, setSearchParams]     = useSearchParams();
   const searchQuery = searchParams.get('q') || '';
   const selectedUsage = searchParams.get('usage') || 'all';
@@ -94,6 +115,10 @@ export default function PromptList() {
       return next;
     }, { replace: true, preventScrollReset: true });
   };
+  const adminStatusParam = searchParams.get('status');
+  const selectedAdminStatus: AdminPromptState | 'all' = isAdminPromptState(adminStatusParam)
+    ? adminStatusParam
+    : 'all';
   const setSearchQuery = (query: string) => {
     updateSearchParams(next => {
       if (query) next.set('q', query); else next.delete('q');
@@ -102,6 +127,11 @@ export default function PromptList() {
   const setSelectedUsage = (mode: string) => {
     updateSearchParams(next => {
       if (mode === 'all') next.delete('usage'); else next.set('usage', mode);
+    });
+  };
+  const setSelectedAdminStatus = (status: AdminPromptState | 'all') => {
+    updateSearchParams(next => {
+      if (status === 'all') next.delete('status'); else next.set('status', status);
     });
   };
 
@@ -194,7 +224,27 @@ export default function PromptList() {
   const isAdminScopePending = isAdmin && (
     !currentUserUid || adminDataUid !== currentUserUid
   );
-  const availablePrompts = isAdminScopePending ? [] : prompts;
+  const availablePrompts = useMemo(
+    () => (isAdminScopePending ? [] : prompts.filter(isAdminLibraryPrompt)),
+    [isAdminScopePending, prompts],
+  );
+
+  const adminStatusCounts = useMemo(() => {
+    const counts: Record<AdminPromptState | 'all', number> = {
+      all: availablePrompts.length,
+      published: 0,
+      draft: 0,
+      private: 0,
+    };
+
+    if (isAdmin) {
+      availablePrompts.forEach(prompt => {
+        counts[getAdminPromptState(prompt)] += 1;
+      });
+    }
+
+    return counts;
+  }, [availablePrompts, isAdmin]);
 
   // ── Filtered prompts (derived via useMemo — always up-to-date) ─
   const filteredPrompts = useMemo(() => {
@@ -245,10 +295,10 @@ export default function PromptList() {
 
   // ── Actions ────────────────────────────────────────────────
   async function deletePrompt(id: string) {
-    if (!isAdmin) { alert('需要管理员权限才能删除指令。'); return; }
-    if (confirm('确定要删除这条指令吗？')) {
+    if (!isAdmin) { alert('需要管理員權限才能刪除指令。'); return; }
+    if (confirm('確定要刪除這條指令嗎？')) {
       try { await promptService.deletePrompt(id); }
-      catch { alert('删除失败，请检查网络后重试。'); }
+      catch { alert('刪除失敗，請檢查網路後重試。'); }
     }
   }
 
@@ -257,7 +307,7 @@ export default function PromptList() {
       await navigator.clipboard.writeText(prompt.content);
       setCopiedId(prompt.id);
       setTimeout(() => setCopiedId(null), 2000);
-    } catch { alert('复制失败，请打开详情后手动复制。'); }
+    } catch { alert('複製失敗，請開啟詳情後手動複製。'); }
   }
 
   async function toggleFavorite(prompt: Prompt) {
@@ -265,7 +315,7 @@ export default function PromptList() {
       await promptService.toggleFavorite(prompt.id);
     } catch (error) {
       console.error('[Favorite] Operation failed:', error);
-      alert('操作失败，请检查网络后重试。');
+      alert('操作失敗，請檢查網路後重試。');
     }
   }
 
@@ -318,14 +368,21 @@ export default function PromptList() {
     : allAggregatedTags.slice(0, TAG_SHOW_LIMIT);
   const hiddenTagCount = allAggregatedTags.length - TAG_SHOW_LIMIT;
 
-  const isFilterActive = !!(searchQuery || activeTagNames.length > 0 || selectedCategory || selectedUsage !== 'all');
+  const isFilterActive = !!(
+    searchQuery
+    || activeTagNames.length > 0
+    || selectedCategory
+    || selectedUsage !== 'all'
+    || selectedAdminStatus !== 'all'
+  );
 
   // Number of active filter conditions (search / category / each tag / usage).
   const activeFilterCount =
     (searchQuery ? 1 : 0) +
     (selectedCategory ? 1 : 0) +
     activeTagNames.length +
-    (selectedUsage !== 'all' ? 1 : 0);
+    (selectedUsage !== 'all' ? 1 : 0) +
+    (selectedAdminStatus !== 'all' ? 1 : 0);
 
   // Compact human-readable summary of the selected conditions.
   const filtersExpanded = !isMobileViewport || filtersOpen;
@@ -339,6 +396,9 @@ export default function PromptList() {
   };
   const removeUsage = () => {
     updateSearchParams(next => next.delete('usage'));
+  };
+  const removeAdminStatus = () => {
+    updateSearchParams(next => next.delete('status'));
   };
   const removeTag = (tagName: string) => {
     updateFilters(selectedCategory, activeTagNames.filter(name => name !== tagName));
@@ -389,13 +449,17 @@ export default function PromptList() {
       {/* ── Row 1: Title + admin-only Action Buttons ───────────── */}
       <div className="page-header">
         <div>
-          <h1>全部指令</h1>
-          <p className="page-subheader">找到适合的指令，直接试用或复制使用。</p>
+          <h1>{isAdmin ? '指令管理' : '全部指令'}</h1>
+          <p className="page-subheader">
+            {isAdmin
+              ? '查看發佈狀態，管理已發佈、草稿與私有指令。'
+              : '找到適合的指令，直接試用或複製使用。'}
+          </p>
         </div>
         {isAdmin ? (
           <div className="header-actions">
             <Link to="/prompts/new" className="btn-primary">
-              <Plus size={14} style={{ marginRight: '4px' }} /> 新建指令
+              <Plus size={14} style={{ marginRight: '4px' }} /> 新增指令
             </Link>
           </div>
         ) : null}
@@ -409,32 +473,51 @@ export default function PromptList() {
             <input
               id="library-search"
               type="text"
-              aria-label="搜索指令"
-              placeholder="搜索名称、标签或用途…"
+              aria-label="搜尋指令"
+              placeholder="搜尋名稱、標籤或用途…"
               value={searchQuery}
               onChange={e => setSearchQuery(e.target.value)}
               className="search-input"
             />
           </div>
-          {isAdmin ? (
-            <select
-              aria-label="按發佈狀態篩選"
-              className="admin-status-select"
-              value={selectedAdminStatus}
-              onChange={e => setSelectedAdminStatus(e.target.value as PromptStatus | 'all')}
-            >
-              <option value="all">全部狀態</option>
-              <option value="published">已發佈</option>
-              <option value="draft">草稿</option>
-              <option value="private">私有</option>
-              <option value="archived">已封存</option>
-            </select>
-          ) : null}
         </div>
         <span className="library-result-count" role="status" aria-atomic="true">
           {isLoading || isAdminScopePending ? '正在載入…' : loadError ? '' : `${filteredPrompts.length} 條指令`}
         </span>
       </div>
+
+      {isAdmin ? (
+        <div className="admin-status-filter" role="group" aria-label="依發佈狀態篩選">
+          <button
+            type="button"
+            className="admin-status-option"
+            data-status="all"
+            aria-pressed={selectedAdminStatus === 'all'}
+            aria-label={`顯示全部指令，共 ${adminStatusCounts.all} 條`}
+            onClick={() => setSelectedAdminStatus('all')}
+          >
+            <span>全部</span>
+            <span className="admin-status-option-count">{adminStatusCounts.all}</span>
+          </button>
+          {ADMIN_STATUS_ORDER.map(status => {
+            const meta = ADMIN_STATUS_META[status];
+            return (
+              <button
+                key={status}
+                type="button"
+                className="admin-status-option"
+                data-status={status}
+                aria-pressed={selectedAdminStatus === status}
+                aria-label={`顯示${meta.label}指令，共 ${adminStatusCounts[status]} 條`}
+                onClick={() => setSelectedAdminStatus(status)}
+              >
+                <span>{meta.label}</span>
+                <span className="admin-status-option-count">{adminStatusCounts[status]}</span>
+              </button>
+            );
+          })}
+        </div>
+      ) : null}
 
       {/* ── Row 3: Filter Panel ────────────────────────────────── */}
       {(uniqueCategories.length > 0 || allAggregatedTags.length > 0) && (
@@ -449,15 +532,15 @@ export default function PromptList() {
               aria-controls="prompt-filter-panel"
               aria-label={
                 isFilterActive
-                  ? `筛选条件，已选 ${activeFilterCount} 项，${filtersExpanded ? '点击收起' : '点击展开'}`
-                  : `筛选条件，${filtersExpanded ? '点击收起' : '点击展开'}`
+                  ? `篩選條件，已選 ${activeFilterCount} 項，${filtersExpanded ? '點擊收合' : '點擊展開'}`
+                  : `篩選條件，${filtersExpanded ? '點擊收合' : '點擊展開'}`
               }
               onClick={() => setFiltersOpen(open => !open)}
             >
               <SlidersHorizontal size={15} className="filter-toggle-icon" aria-hidden="true" />
-              <span className="filter-toggle-label">筛选条件</span>
+              <span className="filter-toggle-label">篩選條件</span>
               <span className={`filter-toggle-summary ${isFilterActive ? 'is-active' : ''}`}>
-                {isFilterActive ? `已选 ${activeFilterCount} 项` : '分类、使用条件与标签'}
+                {isFilterActive ? `已選 ${activeFilterCount} 項` : '分類、使用條件與標籤'}
               </span>
               <ChevronDown
                 size={16}
@@ -470,7 +553,7 @@ export default function PromptList() {
           <div id="prompt-filter-panel" className="filter-panel-body" hidden={!filtersExpanded}>
 
           <div className="filter-toolbar-row">
-            <span className="filter-toolbar-label">使用条件</span>
+            <span className="filter-toolbar-label">使用條件</span>
             <div className="filter-choice-row">
               {[['all', '全部'], ...Object.entries(USAGE_LABELS)].map(([mode, label]) => (
                 <button
@@ -488,7 +571,7 @@ export default function PromptList() {
           {/* Category Filter */}
           {uniqueCategories.length > 0 && (
             <div className="filter-toolbar-row">
-              <span className="filter-toolbar-label">分类</span>
+              <span className="filter-toolbar-label">分類</span>
               <div className="filter-choice-row">
                 <button
                   type="button"
@@ -522,14 +605,14 @@ export default function PromptList() {
           {allAggregatedTags.length > 0 && (
             <div className="filter-tag-row">
               <div className="filter-title-row">
-                <span className="filter-toolbar-label">标签</span>
+                <span className="filter-toolbar-label">標籤</span>
                 {hiddenTagCount > 0 || showAllTags ? <button
                   type="button"
                   className="tag-show-more"
                   aria-expanded={showAllTags}
                   onClick={() => setShowAllTags(open => !open)}
                 >
-                  {showAllTags ? '收起标签' : `更多标签 (${Math.max(0, hiddenTagCount)})`}
+                  {showAllTags ? '收合標籤' : `更多標籤 (${Math.max(0, hiddenTagCount)})`}
                   <ChevronDown className={showAllTags ? 'is-open' : ''} size={13} />
                 </button> : null}
               </div>
@@ -563,35 +646,42 @@ export default function PromptList() {
 
       {/* ── Active-filter summary: each condition is individually removable ── */}
       {isFilterActive && (
-        <div className="active-filter-bar" aria-label="当前筛选摘要">
+        <div className="active-filter-bar" aria-label="目前篩選摘要">
           <div className="active-filter-items">
-            <span className="active-filter-label">当前筛选</span>
+            <span className="active-filter-label">目前篩選</span>
             {searchQuery && (
               <button type="button" className="active-filter-chip" onClick={removeSearch}>
-                搜索：{searchQuery}
+                搜尋：{searchQuery}
                 <X size={12} aria-hidden="true" />
-                <span className="sr-only">移除搜索条件</span>
+                <span className="sr-only">移除搜尋條件</span>
+              </button>
+            )}
+            {selectedAdminStatus !== 'all' && (
+              <button type="button" className="active-filter-chip" onClick={removeAdminStatus}>
+                狀態：{ADMIN_STATUS_META[selectedAdminStatus].label}
+                <X size={12} aria-hidden="true" />
+                <span className="sr-only">移除發佈狀態條件</span>
               </button>
             )}
             {selectedCategory && (
               <button type="button" className="active-filter-chip" onClick={removeCategory}>
                 {getPromptCategoryMeta(selectedCategory).label}
                 <X size={12} aria-hidden="true" />
-                <span className="sr-only">移除分类条件</span>
+                <span className="sr-only">移除分類條件</span>
               </button>
             )}
             {selectedUsage !== 'all' && (
               <button type="button" className="active-filter-chip" onClick={removeUsage}>
                 {USAGE_LABELS[selectedUsage as keyof typeof USAGE_LABELS] ?? selectedUsage}
                 <X size={12} aria-hidden="true" />
-                <span className="sr-only">移除使用条件</span>
+                <span className="sr-only">移除使用條件</span>
               </button>
             )}
             {activeTagNames.map(tagName => (
               <button key={tagName} type="button" className="active-filter-chip" onClick={() => removeTag(tagName)}>
                 #{tagName}
                 <X size={12} aria-hidden="true" />
-                <span className="sr-only">移除标签 {tagName}</span>
+                <span className="sr-only">移除標籤 {tagName}</span>
               </button>
             ))}
           </div>
@@ -618,52 +708,53 @@ export default function PromptList() {
             const showEditor = isAdmin && !isPublicPrompt(prompt);
             const detailsPath = showEditor ? `/prompts/${prompt.id}` : `/p/${prompt.id}`;
             const adminStatus = isAdmin ? getAdminPromptStatusMeta(prompt) : null;
-            const adminAccent = adminStatus?.needsPublicationFix ? 'attention' : adminStatus?.state;
+            const usageMode = getUsageMode(prompt);
+            const isTrialable = canTryPrompt(prompt);
+            const AdminStatusIcon = adminStatus?.icon;
 
             return (
               <motion.div
                 key={prompt.id}
                 className="prompt-card-v2"
-                data-admin-status={isAdmin ? adminAccent : undefined}
               >
                 {/* Header */}
                 <div className="prompt-card-header">
-                  <div style={{ flex: 1 }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginBottom: '6px' }}>
-                      <span
-                        className={`card-cat-badge ${categoryMeta.themeClass}`}
-                        style={{ color: categoryMeta.color, borderColor: categoryMeta.color }}
-                      >
-                        <RiIcon
-                          icon={categoryMeta.icon}
-                          width={10}
-                          height={10}
-                          style={{ marginRight: '4px', verticalAlign: 'middle' }}
-                        />
-                        {categoryMeta.label}
-                      </span>
-                      {adminStatus && (
-                        <span
-                          className={`status-badge status-${adminStatus.state}${adminStatus.needsPublicationFix ? ' needs-attention' : ''}`}
-                          title={adminStatus.description}
-                          aria-label={adminStatus.description}
-                        >
-                          <span className="status-indicator" aria-hidden="true" />
-                          <span>{adminStatus.label}</span>
-                          <span className="status-detail">{adminStatus.detail}</span>
-                        </span>
-                      )}
-                      <span className="prompt-usage-pill">{USAGE_LABELS[getUsageMode(prompt)]}</span>
-                    </div>
-                    <Link
-                      to={detailsPath}
-                      state={returnTo ? { returnTo } : undefined}
-                      className="prompt-title"
+                  <div className="prompt-card-label-row">
+                    <span
+                      className={`card-cat-badge ${categoryMeta.themeClass}`}
+                      style={{ color: categoryMeta.color, borderColor: categoryMeta.color }}
                     >
-                      {prompt.title}
-                    </Link>
+                      <RiIcon
+                        icon={categoryMeta.icon}
+                        width={10}
+                        height={10}
+                        style={{ marginRight: '4px', verticalAlign: 'middle' }}
+                      />
+                      {categoryMeta.label}
+                    </span>
+                    <span className={`prompt-usage-pill usage-${usageMode}`}>
+                      {USAGE_LABELS[usageMode]}
+                    </span>
                   </div>
+                  {adminStatus && AdminStatusIcon && (
+                    <span
+                      className={`status-badge status-${adminStatus.state}`}
+                      title={adminStatus.description}
+                      aria-label={`${adminStatus.label}，${adminStatus.description}`}
+                    >
+                      <AdminStatusIcon size={12} strokeWidth={2.2} aria-hidden="true" />
+                      <span>{adminStatus.label}</span>
+                    </span>
+                  )}
                 </div>
+
+                <Link
+                  to={detailsPath}
+                  state={returnTo ? { returnTo } : undefined}
+                  className="prompt-title"
+                >
+                  {prompt.title}
+                </Link>
 
                 {/* Summary */}
                 <div className="prompt-card-summary">
@@ -693,7 +784,7 @@ export default function PromptList() {
 
                 {/* Footer metadata */}
                 <div className="prompt-meta">
-                  <span>收录于 {new Date(prompt.createdAt).toLocaleDateString()}</span>
+                  <span>收錄於 {new Date(prompt.createdAt).toLocaleDateString()}</span>
                   {prompt.usageCount !== undefined && prompt.usageCount > 0 && (
                     <span className="usage-count">使用 {prompt.usageCount} 次</span>
                   )}
@@ -707,37 +798,37 @@ export default function PromptList() {
                       detailsPath,
                       { state: returnTo ? { returnTo } : undefined },
                     )}
-                    aria-label={showEditor ? '编辑指令' : '查看指令详情'}
-                    title={showEditor ? '编辑指令' : '查看指令详情'}
+                    aria-label={showEditor ? '編輯指令' : '查看指令詳情'}
+                    title={showEditor ? '編輯指令' : '查看指令詳情'}
                   >
                     <Eye size={15} aria-hidden="true" />
-                    <span style={{ marginLeft: '4px' }}>{showEditor ? '编辑指令' : '查看详情'}</span>
+                    <span style={{ marginLeft: '4px' }}>{showEditor ? '編輯指令' : '查看詳情'}</span>
                   </button>
 
                   <div className="prompt-actions-group">
-                    {canTryPrompt(prompt) && <Link
+                    {isTrialable && <Link
                       to={`/prompts/${prompt.id}/run`}
                       state={returnTo ? { returnTo } : undefined}
                       className="btn-primary btn-glow icon-action-btn"
                       onClick={e => {
-                        if (canTryPrompt(prompt) && !userEmail) { e.preventDefault(); setPendingTrialId(prompt.id); setIsLoginModalOpen(true); }
+                        if (!userEmail) { e.preventDefault(); setPendingTrialId(prompt.id); setIsLoginModalOpen(true); }
                       }}
-                      title={canTryPrompt(prompt) ? '在线试用' : '查看指令详情'}
-                      aria-label={canTryPrompt(prompt) ? '在线试用此指令' : '查看此指令详情'}
+                      title="線上試用"
+                      aria-label="線上試用此指令"
                     >
                       <Zap size={15} aria-hidden="true" />
-                      <span>试用</span>
+                      <span>試用</span>
                     </Link>}
                     <button
                       className={`btn-secondary icon-action-btn copy-action-btn ${copiedId === prompt.id ? 'copied' : ''}`}
                       onClick={() => copyPrompt(prompt)}
-                      title={copiedId === prompt.id ? '已复制指令内容' : '复制指令内容'}
-                      aria-label={copiedId === prompt.id ? '已复制指令内容' : '复制指令内容'}
+                      title={copiedId === prompt.id ? '已複製指令內容' : '複製指令內容'}
+                      aria-label={copiedId === prompt.id ? '已複製指令內容' : '複製指令內容'}
                     >
                       {copiedId === prompt.id
                         ? <Check size={15} className="text-success" aria-hidden="true" />
                         : <CopyIcon size={15} aria-hidden="true" />}
-                      <span>{copiedId === prompt.id ? '已复制' : '复制'}</span>
+                      <span>{copiedId === prompt.id ? '已複製' : '複製'}</span>
                     </button>
                     {isAdmin && (
                     <button
@@ -745,8 +836,8 @@ export default function PromptList() {
                       onClick={() => {
                         toggleFavorite(prompt);
                       }}
-                      title={prompt.favorite ? '取消首页推荐' : '加星并加入首页推荐'}
-                      aria-label={prompt.favorite ? '取消首页推荐' : '加星并加入首页推荐'}
+                      title={prompt.favorite ? '取消首頁推薦' : '加入首頁推薦'}
+                      aria-label={prompt.favorite ? '取消首頁推薦' : '加入首頁推薦'}
                       aria-pressed={!!prompt.favorite}
                     >
                       <Star
@@ -761,8 +852,8 @@ export default function PromptList() {
                       <button
                         className="btn-secondary icon-action-btn delete-action-btn"
                         onClick={() => deletePrompt(prompt.id)}
-                        title="删除指令"
-                        aria-label="删除指令"
+                        title="刪除指令"
+                        aria-label="刪除指令"
                       >
                         <Trash2 size={15} aria-hidden="true" />
                       </button>
@@ -776,21 +867,21 @@ export default function PromptList() {
           <div className="empty-state card-base" style={{ padding: '60px 20px', borderStyle: 'dashed' }}>
             {isFilterActive ? (
               <div>
-                <p>当前筛选条件下没有匹配的指令</p>
+                <p>目前篩選條件下沒有符合的指令</p>
                 <button
                   className="btn-secondary"
                   onClick={clearFilters}
                 >
-                  清除全部筛选
+                  清除全部篩選
                 </button>
               </div>
             ) : !isAdmin && availablePrompts.length > 0 ? (
-              <div><p>暂时还没有公开可用的指令。</p></div>
+              <div><p>目前還沒有公開可用的指令。</p></div>
             ) : (
               <div>
-                <p>指令库暂时为空。</p>
+                <p>指令庫目前是空的。</p>
                 {isAdmin && (
-                  <Link to="/prompts/new" className="btn-primary">新建指令</Link>
+                  <Link to="/prompts/new" className="btn-primary">新增指令</Link>
                 )}
               </div>
             )}
@@ -802,8 +893,8 @@ export default function PromptList() {
         isOpen={isLoginModalOpen}
         onClose={() => setIsLoginModalOpen(false)}
         onSuccess={() => { if (pendingTrialId) navigate(`/prompts/${pendingTrialId}/run`, { state: { returnTo } }); }}
-        title="登录后开始试用"
-        description="使用免费模型测试短文本，登录后将继续打开当前指令。"
+        title="登入後開始試用"
+        description="使用免費模型測試短文本，登入後將繼續開啟目前指令。"
       />
     </div>
   );
