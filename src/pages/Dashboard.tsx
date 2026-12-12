@@ -3,7 +3,8 @@ import { useEffect, useState, useMemo } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { ArrowRight, BookOpen } from 'lucide-react';
 import { type Prompt } from '../types';
-import { promptService, isPublishedStatus } from '../services/promptService';
+import { promptService } from '../services/promptService';
+import { isPublicPrompt } from '../utils/promptVisibility';
 import { useAuth } from '../auth/AuthContext';
 import LoginModal from '../components/LoginModal';
 import SEOHead from '../components/SEOHead';
@@ -38,6 +39,7 @@ export default function Dashboard() {
   const [prompts, setPrompts] = useState<Prompt[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
+  const [subscriptionKey, setSubscriptionKey] = useState(0);
   const [searchQuery, setSearchQuery] = useState('');
   // 默认展示所有分类的管理员精选
   const [selectedCategory, setSelectedCategory] = useState('all');
@@ -47,40 +49,28 @@ export default function Dashboard() {
   const [pendingTrialId, setPendingTrialId] = useState<string | null>(null);
   const [loginModalDesc, setLoginModalDesc] = useState('登录后即可使用轻量文本试用。');
 
-  async function loadData() {
-    try {
-      let allPrompts = await promptService.getAllPrompts();
-      allPrompts = allPrompts.filter((p: Prompt) => !p.isDeleted && isPublishedStatus(p.status) && p.visibility !== 'private');
-      setPrompts(allPrompts);
-      setLoadError('');
-    } catch (error) {
-      console.error('[Dashboard] Failed to load prompts:', error);
-      setLoadError('暂时无法读取指令库，请重试。');
-    } finally {
-      setIsLoading(false);
-    }
-  }
-
   useEffect(() => {
-    loadData();
+    let isActive = true;
+    setIsLoading(true);
+    setLoadError('');
 
-    // 实时监听 Firestore 数据
     const unsubscribe = promptService.subscribeToPrompts((updated) => {
-      setPrompts(updated.filter((p: Prompt) => !p.isDeleted && isPublishedStatus(p.status) && p.visibility !== 'private'));
+      if (!isActive) return;
+      setPrompts(updated.filter(isPublicPrompt));
       setIsLoading(false);
       setLoadError('');
-    }, () => { setIsLoading(false); setLoadError('实时连接暂时不可用，当前可能显示缓存内容。请刷新重试。'); });
-
-    const handleStorageChange = () => { loadData(); };
-    window.addEventListener('storage', handleStorageChange);
-
+    }, (error) => {
+      if (!isActive) return;
+      console.error('[Dashboard] Prompt subscription failed:', error);
+      setIsLoading(false);
+      setLoadError('实时连接暂时不可用，当前可能显示缓存内容。请重试。');
+    }, 'public');
 
     return () => {
+      isActive = false;
       if (unsubscribe) unsubscribe();
-      window.removeEventListener('storage', handleStorageChange);
-
     };
-  }, [isAdmin]);
+  }, [subscriptionKey]);
 
   // 管理员加星推荐，最多三条
   const FEATURED_LIMIT = 3;
@@ -100,8 +90,10 @@ export default function Dashboard() {
   const searchMatches = useMemo(() => {
     if (!searchQuery.trim()) return [];
     return categoryPrompts
-      .filter((p) => promptSearchScore(p, searchQuery) > 0)
-      .sort((a, b) => promptSearchScore(b, searchQuery) - promptSearchScore(a, searchQuery));
+      .map((prompt) => ({ prompt, score: promptSearchScore(prompt, searchQuery) }))
+      .filter(({ score }) => score > 0)
+      .sort((a, b) => b.score - a.score)
+      .map(({ prompt }) => prompt);
   }, [categoryPrompts, searchQuery]);
 
   // 搜索展示当前范围的匹配预览；无搜索时仅包含管理员加星项
@@ -181,8 +173,7 @@ export default function Dashboard() {
   };
 
   const handleFavorite = async (prompt: Prompt) => {
-    const updated = await promptService.toggleFavorite(prompt.id);
-    setPrompts(prev => prev.map(p => p.id === updated.id ? updated : p));
+    await promptService.toggleFavorite(prompt.id);
   };
 
   return (
@@ -264,7 +255,7 @@ export default function Dashboard() {
             </Link>
           )}
         </div>
-        {isLoading ? <p role="status" className="py-8 text-center text-zinc-300">正在读取指令库…</p> : loadError ? <div role="alert" className="py-8 text-center"><p>{loadError}</p><button onClick={loadData} className="btn-secondary mt-3">重新加载</button></div> : featuredPrompts.length > 0 ? (
+        {isLoading ? <p role="status" className="py-8 text-center text-zinc-300">正在读取指令库…</p> : loadError ? <div role="alert" className="py-8 text-center"><p>{loadError}</p><button onClick={() => setSubscriptionKey(key => key + 1)} className="btn-secondary mt-3">重新加载</button></div> : featuredPrompts.length > 0 ? (
           <div className="dashboard-prompts-grid">
             {featuredPrompts.map((prompt) => {
               const categoryMeta = getPromptCategoryMeta(prompt.category);

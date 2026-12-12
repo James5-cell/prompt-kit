@@ -234,6 +234,10 @@
 }
 
 @media (max-width: 768px) {
+  .login-button {
+    min-height: 44px;
+  }
+
   .top-navbar {
     height: auto;
     min-height: 102px;

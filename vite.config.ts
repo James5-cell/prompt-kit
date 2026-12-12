@@ -1,5 +1,7 @@
 import { defineConfig, loadEnv, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
+import { Readable } from 'node:stream'
+import { pipeline } from 'node:stream/promises'
 
 function devApiPlugin(): Plugin {
   return {
@@ -7,73 +9,70 @@ function devApiPlugin(): Plugin {
     configureServer(server) {
       server.middlewares.use(async (req, res, next) => {
         const rawUrl = req.url || '';
-        if (!rawUrl.startsWith('/api')) {
+        if (!rawUrl.startsWith('/api/') && !rawUrl.startsWith('/_nvidia/')) {
           return next();
         }
 
         const url = new URL(rawUrl, `http://${req.headers.host || 'localhost:5173'}`);
         const pathname = url.pathname;
 
-        if (pathname === '/api/ai-test') {
+        const fetchRoute = pathname === '/api/ai-test' ? '/api/ai-test.ts'
+          : pathname === '/_nvidia/v1/chat/completions' || pathname === '/api/nvidia/v1/chat/completions'
+            ? '/api/nvidia/v1/chat/completions.ts'
+            : undefined;
+        if (fetchRoute) {
+          const abort = new AbortController();
+          const onClose = () => abort.abort();
+          res.once('close', onClose);
           try {
-            const mod = await server.ssrLoadModule('/api/ai-test.ts');
-            const chunks: Buffer[] = [];
-            for await (const chunk of req) {
-              chunks.push(typeof chunk === 'string' ? Buffer.from(chunk) : chunk);
-            }
-            const bodyBuffer = Buffer.concat(chunks);
+            const mod = await server.ssrLoadModule(fetchRoute);
+            const method = req.method || 'GET';
             const headers = new Headers();
-            for (const [k, v] of Object.entries(req.headers)) {
-              if (v) {
-                if (Array.isArray(v)) {
-                  v.forEach(val => headers.append(k, val));
-                } else {
-                  headers.set(k, v);
-                }
-              }
+            for (const [name, value] of Object.entries(req.headers)) {
+              if (Array.isArray(value)) value.forEach(item => headers.append(name, item));
+              else if (value) headers.set(name, value);
             }
-
-            const webRequest = new Request(url.href, {
-              method: req.method,
-              headers,
-              body: ['GET', 'HEAD', 'OPTIONS'].includes(req.method || '') ? undefined : bodyBuffer,
-            });
-
-            const webResponse = await mod.default.fetch(webRequest);
-            res.statusCode = webResponse.status;
-            webResponse.headers.forEach((val: string, key: string) => {
-              res.setHeader(key, val);
-            });
-
-            if (webResponse.body) {
-              const reader = webResponse.body.getReader();
-              while (true) {
-                const { done, value } = await reader.read();
-                if (done) break;
-                res.write(value);
-              }
-              res.end();
-            } else {
-              res.end();
+            const streaming: RequestInit & { duplex: 'half' } = {
+              method, headers, signal: abort.signal, duplex: 'half',
+              body: ['GET', 'HEAD', 'OPTIONS'].includes(method) ? undefined : Readable.toWeb(req) as ReadableStream<Uint8Array>,
+            };
+            const response: Response = await mod.default.fetch(new Request(url.href, streaming));
+            if (abort.signal.aborted) return;
+            res.statusCode = response.status;
+            response.headers.forEach((value, name) => res.setHeader(name, value));
+            if (response.body) await pipeline(Readable.fromWeb(response.body), res);
+            else res.end();
+          } catch {
+            if (!res.headersSent && !res.destroyed) {
+              res.statusCode = 500;
+              res.setHeader('Content-Type', 'application/json');
+              res.end(JSON.stringify({ error: 'Local API unavailable.' }));
+            } else if (!res.destroyed) {
+              res.destroy();
             }
-            return;
-          } catch (err: any) {
-            console.error('[dev-api] Error in /api/ai-test:', err);
-            res.statusCode = 500;
-            res.setHeader('Content-Type', 'application/json');
-            res.end(JSON.stringify({ error: `Local API error: ${err.message || err}` }));
-            return;
+          } finally {
+            res.off('close', onClose);
           }
+          return;
         }
 
         if (pathname === '/api/admin/platform-config') {
           try {
             const mod = await server.ssrLoadModule('/api/admin/platform-config.ts');
-            let body: any = undefined;
+            let body: unknown;
+            let byteCount = 0;
             if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method || '')) {
               const chunks: Buffer[] = [];
               for await (const chunk of req) {
-                chunks.push(typeof chunk === 'string' ? Buffer.from(chunk) : chunk);
+                const bytes = typeof chunk === 'string' ? Buffer.from(chunk) : chunk;
+                byteCount += bytes.length;
+                if (byteCount > 4096) {
+                  res.statusCode = 413;
+                  res.setHeader('Content-Type', 'application/json');
+                  res.end(JSON.stringify({ error: 'Configuration request too large.' }));
+                  return;
+                }
+                chunks.push(bytes);
               }
               const raw = Buffer.concat(chunks).toString('utf8');
               if (raw) {
@@ -84,7 +83,7 @@ function devApiPlugin(): Plugin {
                 }
               }
             }
-            (req as any).body = body;
+            Object.assign(req, { body });
 
             const vercelRes = {
               status(code: number) {
@@ -105,16 +104,17 @@ function devApiPlugin(): Plugin {
 
             await mod.default(req, vercelRes);
             return;
-          } catch (err: any) {
-            console.error('[dev-api] Error in /api/admin/platform-config:', err);
+          } catch {
             res.statusCode = 500;
             res.setHeader('Content-Type', 'application/json');
-            res.end(JSON.stringify({ error: `Local API error: ${err.message || err}` }));
+            res.end(JSON.stringify({ error: 'Local API unavailable.' }));
             return;
           }
         }
 
-        next();
+        res.statusCode = 404;
+        res.setHeader('Content-Type', 'application/json');
+        res.end(JSON.stringify({ error: 'Local API route not found.' }));
       });
     },
   };
@@ -137,15 +137,12 @@ export default defineConfig(({ mode }) => {
     define: {
       'process.env.NEXT_PUBLIC_GA_ID': JSON.stringify(process.env.NEXT_PUBLIC_GA_ID),
     },
-    server: {
-      proxy: {
-        // NVIDIA API Catalog (dev-only) proxy to avoid browser CORS
-        // Use via fetch('/_nvidia/v1/...')
-        '/_nvidia': {
-          target: 'https://integrate.api.nvidia.com',
-          changeOrigin: true,
-          secure: true,
-          rewrite: (path) => path.replace(/^\/_nvidia/, ''),
+    build: {
+      rollupOptions: {
+        output: {
+          manualChunks: {
+            firebase: ['firebase/app', 'firebase/auth', 'firebase/firestore'],
+          },
         },
       },
     },

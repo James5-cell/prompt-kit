@@ -55,5 +55,5 @@ export const SUPPORTED_MODELS: AIModelConfig[] = [
 
 export const FALLBACK_CONFIG = {
   defaultProvider: 'gemini',
-  defaultModel: 'gemini-1.5-flash',
+  defaultModel: 'gemini-flash-latest',
 };

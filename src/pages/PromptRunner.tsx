@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { canTryPrompt, validateTrialInput } from '../utils/promptUsage';
 import { getPromptUsagePlan } from '../utils/promptDisplay';
 import PromptUsageNotice from '../components/PromptUsageNotice';
-import { useEffect, useState, useRef } from 'react';
+import { useEffect, useLayoutEffect, useState, useRef } from 'react';
 import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import { Icon as RiIcon } from '@iconify/react';
 import { ICON_SIZE } from '../config/iconSizes';
@@ -12,7 +12,6 @@ import { resolveReturnTo } from '../utils/returnTo';
 
 import { type Prompt, type Run } from '../types';
 import { promptService } from '../services/promptService';
-import { aiConfigService } from '../services/aiConfigService';
 import { aiModelRegistry } from '../services/aiModelRegistry';
 import type { AIModelConfig } from '../config/aiModels';
 import { db } from '../storage/db';
@@ -37,15 +36,62 @@ export interface ChatMessage {
 }
 
 export const MAX_TURNS = 5;
+const PROVIDER_LABELS: Record<AIProvider, string> = {
+  gemini: 'Google Gemini',
+  openai: 'OpenAI',
+  anthropic: 'Anthropic Claude',
+  nvidia: 'NVIDIA NIM',
+  groq: 'Groq',
+  deepseek: 'DeepSeek',
+};
+const PROVIDERS = Object.keys(PROVIDER_LABELS) as AIProvider[];
 const scrollBehavior = (): ScrollBehavior => window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
 
+function interruptReply(messages: ChatMessage[]): ChatMessage[] {
+  const reply = messages.at(-1);
+  if (!reply?.isStreaming) return messages;
+  if (!reply.content.trim()) return messages.slice(0, -2);
+
+  return messages.map((message, index) => index >= messages.length - 2
+    ? { ...message, isStreaming: false, finishReason: 'interrupted' }
+    : message);
+}
+
 export default function PromptRunner() {
+  const { id } = useParams<{ id: string }>();
+  const { isAuthReady, user, loginWithGoogle } = useAuth();
+  const [loginError, setLoginError] = useState('');
+  const [isSigningIn, setIsSigningIn] = useState(false);
   useNoIndex();
+
+  async function signIn() {
+    setIsSigningIn(true);
+    setLoginError('');
+    try {
+      await loginWithGoogle();
+    } catch {
+      setLoginError('登录失败，请重试。');
+    } finally {
+      setIsSigningIn(false);
+    }
+  }
+
+  if (!isAuthReady) return <div className="p-8" role="status">正在确认登录状态…</div>;
+  if (!user) return <div className="p-8">
+    <p>登录后即可使用在线试用。</p>
+    {loginError && <p role="alert">{loginError}</p>}
+    <button type="button" className="btn-primary" onClick={signIn} disabled={isSigningIn}>使用 Google 登录</button>
+  </div>;
+
+  return <Runner key={JSON.stringify([user.uid, id])} />;
+}
+
+function Runner() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const location = useLocation();
   const returnTo = resolveReturnTo(location.state);
-  const { isAdmin } = useAuth();
+  const { isAdmin, user } = useAuth();
   
   const [prompt, setPrompt] = useState<Prompt | null>(null);
   const [loadError, setLoadError] = useState('');
@@ -57,27 +103,36 @@ export default function PromptRunner() {
   const [prefilledInput, setPrefilledInput] = useState('');
   const [isRunning, setIsRunning] = useState<boolean>(false);
   const [testError, setTestError] = useState<string>('');
+  const [runStatus, setRunStatus] = useState('');
   
   // Multi-turn conversation state & turn counter
   const [messages, setMessages] = useState<ChatMessage[]>([]);
-  const turnCount = messages.filter(m => m.role === 'user').length;
+  const [trialTurns, setTrialTurns] = useState(0);
 
   
   const [selectedProvider, setSelectedProvider] = useState<AIProvider>('gemini');
-  const [selectedModelId, setSelectedModelId] = useState<string>('');
-  const [availableModels, setAvailableModels] = useState<AIModelConfig[]>([]);
-  const [isInitializing, setIsInitializing] = useState<boolean>(true);
-  const [hasAnyApiKey, setHasAnyApiKey] = useState<boolean>(false);
-  const isMaxTurnsReached = !hasAnyApiKey && turnCount >= MAX_TURNS;
-  
+  const [modelChoice, setSelectedModelId] = useState('');
+  const [allModels, setAllModels] = useState<AIModelConfig[]>([]);
+  const [configuredProviders, setConfiguredProviders] = useState<AIProvider[]>([]);
+  const [mode, setMode] = useState<'trial' | 'byok'>('trial');
+  const [isInitializing, setIsInitializing] = useState(true);
+  const availableModels = allModels.filter(model => model.provider === selectedProvider);
+  const selectedModelId = availableModels.some(model => model.id === modelChoice) ? modelChoice : availableModels[0]?.id ?? '';
+  const hasAnyApiKey = mode === 'byok';
+  const turnCount = mode === 'trial' ? trialTurns : messages.filter(m => m.role === 'user').length;
+  const isMaxTurnsReached = mode === 'trial' && trialTurns >= MAX_TURNS;
+
   const [isFocusMode, setIsFocusMode] = useState<boolean>(false);
   const [showTemplateDuringChat, setShowTemplateDuringChat] = useState<boolean>(false);
   
   const chatFeedEndRef = useRef<HTMLDivElement>(null);
   const requestRef = useRef<AbortController | null>(null);
+  const trialIdRef = useRef<string | undefined>(undefined);
   const failedInputRef = useRef('');
-  const topRef = useRef<HTMLDivElement>(null);
-  const setupInputRef = useRef<HTMLTextAreaElement>(null);
+  const composerRef = useRef<HTMLTextAreaElement>(null);
+  const turnLimitRef = useRef<HTMLDivElement>(null);
+  const focusComposer = useRef(false);
+  const followReply = useRef(true);
   const routeState = location.state as { prefillText?: unknown; templateVariables?: unknown } | null;
   const templateVariables = routeState?.templateVariables;
   const filledTemplate = prompt ? fillTrialVariables(prompt.content, templateVariables) : null;
@@ -86,102 +141,99 @@ export default function PromptRunner() {
   useEffect(() => {
     setPrompt(null);
     setMessages([]);
+    setTrialTurns(0);
+    trialIdRef.current = undefined;
     setTestInput('');
     setTestError('');
+    setRunStatus('');
     setLoadError('');
-    let active = true;
-    if (id) promptService.getPrompt(id).then(loaded => {
-      if (!active) return;
-      if (loaded) { setPrompt(loaded); setIsFavorite(!!loaded.favorite); }
-      else setLoadError('找不到这条指令，可能已被删除。');
-    }).catch(() => { if (active) setLoadError('读取失败，请检查网络后重试。'); });
-    return () => { active = false; requestRef.current?.abort(); requestRef.current = null; };
+    if (!id) return;
+
+    function clear(error: string) {
+      requestRef.current?.abort();
+      requestRef.current = null;
+      setIsRunning(false);
+      setPrompt(null);
+      setLoadError(error);
+    }
+
+    const unsubscribe = promptService.subscribeToPublishedPrompt(id, loaded => {
+      if (!loaded) { clear('这条指令目前未公开。'); return; }
+      setPrompt(loaded);
+      setIsFavorite(!!loaded.favorite);
+      setLoadError('');
+    }, () => clear('读取失败，请检查网络后重试。'));
+
+    return () => {
+      unsubscribe?.();
+      requestRef.current?.abort();
+      requestRef.current = null;
+    };
   }, [id, loadAttempt]);
 
+  const loadedId = prompt?.id;
   useEffect(() => {
-    if (!prompt) return;
+    if (!loadedId) return;
     const routePrefill = (location.state as { prefillText?: unknown } | null)?.prefillText;
-    const nextInput = typeof routePrefill === 'string' ? routePrefill : '';
-    if (!nextInput) return;
-    setTestInput(nextInput);
-    setPrefilledInput(nextInput);
-  }, [prompt, location.state]);
+    if (typeof routePrefill !== 'string' || !routePrefill) return;
+    setTestInput(routePrefill);
+    setPrefilledInput(routePrefill);
+  }, [loadedId, location.state]);
 
-  // Load default provider and model from Settings on mount
   useEffect(() => {
-    const initSettings = async () => {
+    let active = true;
+    const load = async () => {
       try {
-        // Check if user has configured any API Key
-        const providers: AIProvider[] = ['gemini', 'openai', 'nvidia', 'anthropic', 'groq', 'deepseek'];
-        let foundAny = false;
-        for (const p of providers) {
-          const key = await db.getSetting(`${p}ApiKey`);
-          if (key && key.trim()) {
-            foundAny = true;
-            break;
-          }
+        await db.init();
+        const [keys, preferred, model, models] = await Promise.all([
+          Promise.all(PROVIDERS.map(provider => db.getSetting(`${provider}ApiKey`))),
+          db.getSetting('defaultAIProvider'),
+          db.getSetting('defaultAIModel'),
+          aiModelRegistry.getModels(),
+        ]);
+        if (!active) return;
+        const configured = PROVIDERS.filter((_, index) => Boolean(keys[index]?.trim()));
+        const chosen = configured.find(provider => provider === preferred) ?? configured[0];
+        setConfiguredProviders(configured);
+        setAllModels(models);
+        if (chosen) {
+          setSelectedProvider(chosen);
+          setSelectedModelId(model ?? '');
         }
-        setHasAnyApiKey(foundAny);
-
-        const savedDefaultProvider = await db.getSetting('defaultAIProvider');
-        const savedDefaultModel = await db.getSetting('defaultAIModel');
-        
-        if (savedDefaultProvider) {
-          setSelectedProvider(savedDefaultProvider as AIProvider);
-          const models = await aiModelRegistry.getModelsForProvider(savedDefaultProvider);
-          setAvailableModels(models);
-          
-          if (savedDefaultModel && models.some(m => m.id === savedDefaultModel)) {
-            setSelectedModelId(savedDefaultModel);
-          } else if (models.length > 0) {
-            setSelectedModelId(models[0].id);
-          }
-        } else {
-          const models = await aiModelRegistry.getModelsForProvider('gemini');
-          setAvailableModels(models);
-          if (models.length > 0) {
-            setSelectedModelId(models[0].id);
-          }
-        }
-      } catch (error) {
-        console.error('Failed to initialize settings in PromptRunner:', error);
+      } catch {
+        if (active) setTestError('无法读取本机模型设置，请刷新后重试。');
       } finally {
-        setIsInitializing(false);
+        if (active) setIsInitializing(false);
       }
     };
-    initSettings();
+    void load();
+    return () => { active = false; };
   }, []);
 
-  // Update models list when selectedProvider changes after initialization
-  useEffect(() => {
-    if (isInitializing) return;
+  useLayoutEffect(() => {
+    if (!focusComposer.current) return;
+    focusComposer.current = false;
+    (composerRef.current ?? turnLimitRef.current)?.focus();
+  }, [messages.length, isRunning, isMaxTurnsReached]);
 
-    db.getSetting(`${selectedProvider}ApiKey`).then(key => setHasAnyApiKey(!!key?.trim()));
-    aiModelRegistry.getModelsForProvider(selectedProvider).then(models => {
-      setAvailableModels(models);
-      if (models.length > 0) {
-        if (!models.some(m => m.id === selectedModelId)) {
-          setSelectedModelId(models[0].id);
-        }
-      } else {
-        setSelectedModelId('');
-      }
-    });
-  }, [selectedProvider, isInitializing, selectedModelId]);
-
-  // Auto-scroll chat feed when messages update or streaming
   useEffect(() => {
-    if (messages.length > 0) {
-      chatFeedEndRef.current?.scrollIntoView({ behavior: isRunning ? 'auto' : scrollBehavior() });
+    const onScroll = () => {
+      followReply.current = document.documentElement.scrollHeight - scrollY - innerHeight < 160;
+    };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
+
+  useEffect(() => {
+    if (messages.length > 0 && followReply.current) {
+      chatFeedEndRef.current?.scrollIntoView({ behavior: isRunning ? 'auto' : scrollBehavior(), block: 'end' });
     }
   }, [messages, isRunning]);
 
   const handleToggleFavorite = async () => {
     if (!prompt) return;
     try {
-      const updated = await promptService.toggleFavorite(prompt.id);
-      setPrompt(updated);
-      setIsFavorite(!!updated.favorite);
+      await promptService.toggleFavorite(prompt.id);
     } catch (err) {
       console.error('Failed to toggle favorite:', err);
       setTestError('更新推荐状态失败，请重试。');
@@ -198,7 +250,7 @@ export default function PromptRunner() {
   };
 
   const handleSendMessage = async (textToSend?: string) => {
-    if (!prompt || !canTryPrompt(prompt) || isRunning || requestRef.current || isMaxTurnsReached) return;
+    if (!prompt || !user || isInitializing || !canTryPrompt(prompt) || isRunning || requestRef.current || isMaxTurnsReached) return;
 
     const rawInput = (textToSend !== undefined ? textToSend : testInput).trim();
     if (filledTemplate === null) { setTestError('指令变量无效，请返回详情页检查。'); return; }
@@ -206,17 +258,18 @@ export default function PromptRunner() {
     if (inputError) {
       setTestError(inputError);
       requestAnimationFrame(() => {
-        setupInputRef.current?.focus();
-        setupInputRef.current?.scrollIntoView({ behavior: scrollBehavior(), block: 'center' });
+        composerRef.current?.focus();
+        composerRef.current?.scrollIntoView({ behavior: scrollBehavior(), block: 'center' });
       });
       return;
     }
     const userMsgContent = rawInput;
 
-    const firstInput = messages.find(m => m.role === 'user')?.content ?? userMsgContent;
+    const completedHistory = messages.filter(m => !m.isStreaming && m.finishReason !== 'interrupted' && m.content.trim());
+    const firstInput = completedHistory.find(m => m.role === 'user')?.content ?? userMsgContent;
     const effectiveSystemPrompt = buildTrialSystem(filledTemplate, firstInput);
     const historyForApi: ChatMessageItem[] = [
-      ...messages.filter(m => !m.isStreaming && m.content.trim()).map(m => ({ role: m.role, content: m.content })),
+      ...completedHistory.map(m => ({ role: m.role, content: m.content })),
       { role: 'user', content: userMsgContent },
     ];
     const budgetError = trialBudgetError(effectiveSystemPrompt, historyForApi, getTrialInputLimit(filledTemplate));
@@ -227,6 +280,9 @@ export default function PromptRunner() {
     failedInputRef.current = userMsgContent;
     setIsRunning(true);
     setTestError('');
+    setRunStatus('正在生成回覆。');
+    focusComposer.current = true;
+    followReply.current = true;
 
     const userMsgId = generateId();
     const userMessage: ChatMessage = {
@@ -247,27 +303,38 @@ export default function PromptRunner() {
 
     setMessages(prev => [...prev, userMessage, assistantMessage]);
     const startTime = Date.now();
+    let trialAdmitted = false;
 
     try {
-      await aiConfigService.loadConfig();
-      const apiKey = (await db.getSetting(`${selectedProvider}ApiKey`)) || '';
-
-      if (hasAnyApiKey && !selectedModelId) {
-        throw new Error('Please select an AI model first.');
+      const apiKey = mode === 'byok' ? (await db.getSetting(`${selectedProvider}ApiKey`))?.trim() : undefined;
+      if (mode === 'byok' && (!apiKey || !selectedModelId)) {
+        throw new Error('请为所选服务商配置金钥和模型，或切换到平台试用。');
       }
 
+      const idToken = await user.getIdToken();
       if (controller.signal.aborted) return;
+      const common = {
+        signal: controller.signal,
+        idToken,
+        promptId: prompt.id,
+        templateVariables: templateVariables as Record<string, string> | undefined,
+        messages: historyForApi,
+      };
       const result = await executeChatStream(
-        {
-          signal: controller.signal,
-          promptId: prompt.id,
-          templateVariables: templateVariables as Record<string, string> | undefined,
-          systemPrompt: effectiveSystemPrompt,
-          messages: historyForApi,
-          provider: hasAnyApiKey ? selectedProvider : '',
-          model: hasAnyApiKey ? selectedModelId : '',
-          apiKey: apiKey,
-        },
+        mode === 'byok'
+          ? { ...common, mode, provider: selectedProvider, model: selectedModelId, apiKey: apiKey! }
+          : {
+              ...common,
+              mode,
+              requestId: crypto.randomUUID(),
+              trialId: trialIdRef.current,
+              onTrialId: trialId => {
+                if (controller.signal.aborted) return;
+                trialIdRef.current = trialId;
+                trialAdmitted = true;
+                setTrialTurns(turns => turns + 1);
+              },
+            },
         (chunkText) => {
           // Real-time incremental streaming update to the specific assistant message
           setMessages(prev =>
@@ -282,6 +349,7 @@ export default function PromptRunner() {
 
       if (controller.signal.aborted) return;
       setTestInput('');
+      setRunStatus('回覆已完成。');
       // Finalize assistant message with performance and model details
       setMessages(prev =>
         prev.map(msg =>
@@ -314,40 +382,51 @@ export default function PromptRunner() {
         createdAt: Date.now(),
       };
 
-      try {
-        await db.saveRun(run);
-        await promptService.incrementUsageCount(prompt.id);
-      } catch (archiveError) {
+      void db.saveRun(run).catch(archiveError => {
         console.warn('试用已完成，记录暂时无法保存：', archiveError);
-      }
-    } catch (error: any) {
-      console.error('Execution failed:', error);
-      if (controller.signal.aborted) return;
-      setTestError(error.message || '试用失败，请重试。');
-      setTestInput(userMsgContent);
-      // Clean up empty streaming placeholder if call failed completely
-      setMessages(prev => {
-        const partial = prev.find(m => m.id === assistantMsgId)?.content;
-        return partial ? prev.map(m => m.id === assistantMsgId ? { ...m, isStreaming: false, finishReason: 'interrupted' } : m) : prev.filter(m => m.id !== assistantMsgId && m.id !== userMsgId);
       });
+    } catch (error: any) {
+      if (controller.signal.aborted) return;
+      setTestError(error.message || '試用失敗，請重試。');
+      setRunStatus('');
+      focusComposer.current = document.activeElement === composerRef.current || document.activeElement === document.body;
+      setTestInput(userMsgContent);
+      setMessages(interruptReply);
     } finally {
-      if (requestRef.current === controller) { requestRef.current = null; setIsRunning(false); }
+      if (requestRef.current === controller) {
+        if (trialAdmitted && trialTurns + 1 >= MAX_TURNS && document.activeElement === composerRef.current) {
+          focusComposer.current = true;
+        }
+        requestRef.current = null;
+        setIsRunning(false);
+      }
     }
   };
 
-  const handleResetChat = () => {
-    if ((messages.length > 0 || testInput.trim()) && !window.confirm('重新开始将清空当前输入和对话，确定继续吗？')) return;
+  const handleStop = () => {
+    requestRef.current?.abort();
+    requestRef.current = null;
+    setMessages(interruptReply);
+    focusComposer.current = true;
+    setRunStatus('已停止生成，部分回覆可能不完整。');
+    setIsRunning(false);
+  };
+
+  const handleResetChat = (keepInput = false) => {
+    const question = keepInput ? '要結束目前對話並保留輸入，開啟新試用嗎？' : '重新開始會清空輸入和對話。要繼續嗎？';
+    if ((messages.length > 0 || testInput.trim()) && !window.confirm(question)) return;
     requestRef.current?.abort();
     requestRef.current = null;
     setIsRunning(false);
     setMessages([]);
-    setTestInput('');
+    setTrialTurns(0);
+    if (!keepInput) setTestInput('');
     setTestError('');
+    setRunStatus('已重新開始試用。');
+    focusComposer.current = true;
     setIsFocusMode(false);
     setShowTemplateDuringChat(false);
-    setTimeout(() => {
-      topRef.current?.scrollIntoView({ behavior: scrollBehavior(), block: 'start' });
-    }, 50);
+    trialIdRef.current = undefined;
   };
 
   if (loadError) return <div className="p-8" role="alert"><p>{loadError}</p><div className="flex flex-wrap gap-3 mt-4"><button className="btn-primary" onClick={() => setLoadAttempt(n => n + 1)}>重试</button><Link className="btn-secondary" to={returnTo}>返回指令库</Link></div></div>;
@@ -360,11 +439,11 @@ export default function PromptRunner() {
   }
 
   if (!canTryPrompt(prompt)) {
-    return <main className="mx-auto flex max-w-3xl flex-col gap-5 p-6">
+    return <div className="mx-auto flex max-w-3xl flex-col gap-5 p-6">
       <h1 className="text-2xl font-semibold text-zinc-100">{prompt.title}</h1>
       <PromptUsageNotice prompt={prompt} />
       <div className="flex gap-3"><button className="btn-primary" onClick={handleCopyPrompt}>{copiedPrompt ? '已复制' : '复制完整指令'}</button><Link className="btn-secondary" to={`/p/${prompt.id}`} state={{ returnTo }}>查看详情</Link></div>
-    </main>;
+    </div>;
   }
 
   const jsonLd = {
@@ -389,7 +468,7 @@ export default function PromptRunner() {
         jsonLd={jsonLd}
       />
 
-      <main className={`prompt-runner max-w-4xl mx-auto p-4 pb-20 md:p-8 flex flex-col gap-6 text-[var(--text-muted)] relative z-10 ${isFocusMode ? 'focus-mode-active' : ''}`}>
+      <div className={`prompt-runner max-w-4xl mx-auto p-4 pb-20 md:p-8 flex flex-col gap-6 text-[var(--text-muted)] relative z-10 ${isFocusMode ? 'focus-mode-active' : ''}`}>
         {!isFocusMode && (
           <RunnerHeader 
             title={prompt.title}
@@ -403,40 +482,37 @@ export default function PromptRunner() {
           />
         )}
 
-        <details className="rounded-lg border border-zinc-700 px-3 py-2 text-sm leading-relaxed text-zinc-300">
-          <summary className="cursor-pointer">试用范围与输入预算</summary>
-          <p className="mt-2">每次最多输入 {getTrialInputLimit(filledTemplate ?? prompt.content)} 字符。只处理文本片段；完整文章、书籍或复杂工作流请复制到其他 Agent。</p>
-          <p className="mt-1 text-xs text-zinc-400">当前估算输入上下文：{estimateContext(buildTrialSystem(filledTemplate ?? prompt.content, messages.find(m => m.role === 'user')?.content ?? testInput), [...messages.filter(m => m.content.trim()), ...(!isRunning && testInput.trim() ? [{ role: 'user', content: testInput }] : [])])} / {TRIAL_INPUT_TOKENS} tokens（含指令与历史，估算值）；另预留输出空间。</p>
-        </details>
-        {Boolean(templateVariables) && filledTemplate !== null && Object.keys(templateVariables as object).length > 0 && <p role="status" className="text-sm text-cyan-200">已带入详情页填写的指令变量。请在下方输入要处理的内容。</p>}
-        {isRunning && <button type="button" className="btn-secondary self-start" onClick={() => { requestRef.current?.abort(); requestRef.current = null; setIsRunning(false); setMessages(prev => prev.filter(m => !m.isStreaming || m.content.trim()).map(m => m.isStreaming ? { ...m, isStreaming: false, finishReason: 'interrupted' } : m)); setTestError('已停止生成，部分输出可能不完整。'); }}>停止生成</button>}
-        <div className="flex flex-col gap-6" ref={topRef}>
+        <p className={runStatus && !messages.length ? 'runner-mode-note' : 'sr-only'} role="status" aria-atomic="true">{runStatus}</p>
+        <div className="flex flex-col gap-6">
           {/* Initial State / Config View (when no messages yet) */}
-          {messages.length === 0 && (
+          {messages.length === 0 && !isMaxTurnsReached && (
             <div className="flex flex-col gap-6 w-full animate-in fade-in duration-200">
               {testError && <p role="alert" className="rounded-lg border border-red-800 bg-red-950/40 p-3 text-sm text-red-200">{testError}</p>}
               <RunnerSetupPanel 
                 promptContent={filledTemplate ?? prompt.content}
                 prompt={trialPrompt ?? prompt}
                 hasAnyApiKey={hasAnyApiKey}
+                configuredProviders={configuredProviders}
+                setMode={setMode}
                 selectedProvider={selectedProvider}
                 setSelectedProvider={setSelectedProvider}
                 selectedModelId={selectedModelId}
                 setSelectedModelId={setSelectedModelId}
                 availableModels={availableModels}
                 testInput={testInput}
+                trialTurns={trialTurns}
                 setTestInput={setTestInput}
-                isRunning={isRunning}
+                isRunning={isInitializing || isRunning}
                 onRun={() => handleSendMessage(testInput)}
                 onInputChange={() => setTestError('')}
                 prefilledInput={prefilledInput}
-                inputRef={setupInputRef}
+                inputRef={composerRef}
               />
             </div>
           )}
 
           {/* Active Multi-Turn Sandbox View (when messages exist) */}
-          {messages.length > 0 && (
+          {(messages.length > 0 || isMaxTurnsReached) && (
             <div className="flex flex-col gap-5 w-full animate-in fade-in duration-200">
               {/* Sticky / Top HUD Progress & Status Bar */}
               <PlaygroundStatusBar 
@@ -445,11 +521,17 @@ export default function PromptRunner() {
                 provider={selectedProvider}
                 model={selectedModelId}
                 hasAnyApiKey={hasAnyApiKey}
+                canUseByok={configuredProviders.length > 0 && Boolean(selectedModelId)}
                 isFocusMode={isFocusMode}
                 setIsFocusMode={setIsFocusMode}
                 showTemplate={showTemplateDuringChat}
                 setShowTemplate={setShowTemplateDuringChat}
-                onReset={handleResetChat}
+                onReset={() => handleResetChat()}
+                onUseByok={() => {
+                  setMode('byok');
+                  setRunStatus('已切換為個人 API Key。');
+                }}
+                onGoSettings={() => navigate('/settings')}
               />
 
               {/* Collapsible Prompt Template Drawer */}
@@ -458,16 +540,16 @@ export default function PromptRunner() {
                   <div className="flex justify-between items-center mb-2 pb-2 border-b border-[var(--border)]">
                     <span className="text-xs font-semibold uppercase text-cyan-400 flex items-center gap-1.5">
                       <RiIcon icon="ri:file-code-line" width={ICON_SIZE.sm} height={ICON_SIZE.sm} />
-                      System Prompt Template
+                      指令模板
                     </span>
                     <button 
                       onClick={handleCopyPrompt}
                       className="btn-ghost py-0.5 px-2 text-[11px] gap-1 flex items-center text-zinc-300 hover:text-white"
                     >
                       {copiedPrompt ? (
-                        <><RiIcon icon="ri:checkbox-circle-fill" width={ICON_SIZE.xs} height={ICON_SIZE.xs} className="text-emerald-400" /> Copied</>
+                        <><RiIcon icon="ri:checkbox-circle-fill" width={ICON_SIZE.xs} height={ICON_SIZE.xs} className="text-emerald-400" /> 已複製</>
                       ) : (
-                        <><RiIcon icon="ri:clipboard-line" width={ICON_SIZE.xs} height={ICON_SIZE.xs} /> Copy Template</>
+                        <><RiIcon icon="ri:clipboard-line" width={ICON_SIZE.xs} height={ICON_SIZE.xs} /> 複製模板</>
                       )}
                     </button>
                   </div>
@@ -482,9 +564,11 @@ export default function PromptRunner() {
                 messages={messages}
                 isRunning={isRunning}
                 testError={testError}
-                onRetryLast={() => {
+                onRetryLast={isMaxTurnsReached ? undefined : () => {
                   setTestInput(failedInputRef.current);
-                  setTestError('已恢复输入。请先检查内容；若上一轮已有部分结果，可清空对话后重新试用。');
+                  setTestError('');
+                  setRunStatus('已還原輸入，可檢查後重新送出。');
+                  composerRef.current?.focus();
                 }}
               />
 
@@ -497,7 +581,7 @@ export default function PromptRunner() {
                   copiedPrompt={copiedPrompt}
                   onToggleFavorite={handleToggleFavorite}
                   onCopyPrompt={handleCopyPrompt}
-                  onRestart={handleResetChat}
+                  onRestart={() => handleResetChat(Boolean(testInput.trim()))}
                   onGoSettings={() => navigate('/settings')}
                 />
               )}
@@ -508,18 +592,29 @@ export default function PromptRunner() {
                 setTestInput={setTestInput}
                 isRunning={isRunning}
                 isMaxTurnsReached={isMaxTurnsReached}
-                turnCount={turnCount}
                 maxTurns={hasAnyApiKey ? 0 : MAX_TURNS}
+                runStatus={runStatus}
                 onSend={() => handleSendMessage(testInput)}
+                onStop={handleStop}
                 onInputChange={() => setTestError('')}
-                onRestart={handleResetChat}
+                onRestart={() => handleResetChat(Boolean(testInput.trim()))}
+                inputRef={composerRef}
+                turnLimitRef={turnLimitRef}
               />
 
               <div ref={chatFeedEndRef} />
             </div>
           )}
         </div>
-      </main>
+
+        {!messages.length && !isMaxTurnsReached && (
+          <details className="rounded-lg border border-zinc-700 px-3 py-2 text-sm leading-relaxed text-zinc-300">
+            <summary className="cursor-pointer runner-disclosure">試用範圍與輸入預算</summary>
+            <PromptUsageNotice prompt={trialPrompt ?? prompt} />
+            <p className="mt-1 text-xs text-zinc-400">目前估算輸入為 {estimateContext(buildTrialSystem(filledTemplate ?? prompt.content, testInput), testInput.trim() ? [{ role: 'user', content: testInput }] : [])} / {TRIAL_INPUT_TOKENS} tokens，另保留回覆空間。</p>
+          </details>
+        )}
+      </div>
     </>
   );
 }
@@ -549,20 +644,20 @@ function RunnerHeader({
 }) {
   return (
     <header className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 pb-5 border-b border-white/[0.08]">
-      <div>
+      <div className="min-w-0">
         <div className="flex items-center gap-2 text-[11px] uppercase font-bold tracking-wider text-zinc-400 mb-1.5">
-          <button onClick={onBack} className="hover:text-cyan-400 transition-colors flex items-center gap-1">
+          <button onClick={onBack} className="runner-back hover:text-cyan-400 transition-colors flex items-center gap-1">
             <RiIcon icon="ri:arrow-left-s-line" width={ICON_SIZE.xs} height={ICON_SIZE.xs} /> 返回
           </button>
           <span>/</span>
-          <span className="text-cyan-400">指令试用</span>
+          <span className="text-cyan-400">指令試用</span>
         </div>
-        <h1 className="text-2xl font-extrabold text-white tracking-tight">
+        <h1 className="runner-title text-2xl font-extrabold text-white tracking-tight">
           {title}
         </h1>
         {usageCount !== undefined && (
           <p className="text-xs text-zinc-400 mt-1.5 flex items-center gap-2 font-normal">
-            <span>试用次数：<strong className="text-zinc-200">{usageCount}</strong></span>
+            <span>試用次數：<strong className="text-zinc-200">{usageCount}</strong></span>
             {lastUsedAt && (
               <>
                 <span>•</span>
@@ -617,22 +712,28 @@ function PlaygroundStatusBar({
   provider,
   model,
   hasAnyApiKey,
+  canUseByok,
   isFocusMode,
   setIsFocusMode,
   showTemplate,
   setShowTemplate,
-  onReset
+  onReset,
+  onUseByok,
+  onGoSettings
 }: {
   turnCount: number;
   maxTurns: number;
   provider: string;
   model: string;
   hasAnyApiKey: boolean;
+  canUseByok: boolean;
   isFocusMode: boolean;
   setIsFocusMode: (f: boolean) => void;
   showTemplate: boolean;
   setShowTemplate: (s: boolean | ((prev: boolean) => boolean)) => void;
   onReset: () => void;
+  onUseByok: () => void;
+  onGoSettings: () => void;
 }) {
   return (
     <div className="playground-status-bar">
@@ -640,10 +741,10 @@ function PlaygroundStatusBar({
         {/* Progress Pill */}
         <div className="hud-progress-pill">
           <RiIcon icon="ri:gamepad-line" width={ICON_SIZE.sm} height={ICON_SIZE.sm} />
-          <span>{maxTurns ? `试用：${turnCount}/${maxTurns} 轮` : `对话：${turnCount} 轮`}</span>
+          <span>{maxTurns ? `試用：${turnCount}/${maxTurns} 輪` : `對話：${turnCount} 輪`}</span>
           
           {/* 5-Segment Visual Glowing Dots */}
-          <div className="turn-dots ml-1" title={`${turnCount} of ${maxTurns} turns completed`}>
+          <div className="turn-dots ml-1" aria-hidden="true">
             {Array.from({ length: maxTurns }).map((_, idx) => {
               const isCompleted = idx < turnCount;
               const isActive = idx === turnCount && turnCount < maxTurns;
@@ -661,35 +762,47 @@ function PlaygroundStatusBar({
         <div className="hud-engine-capsule">
           <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
           <span className="text-zinc-300">
-            {hasAnyApiKey ? `${provider} (${model})` : '平台免费模型（完成后显示实际模型）'}
+            {hasAnyApiKey ? `${provider} (${model})` : '平台免費模型（完成後顯示實際模型）'}
           </span>
         </div>
       </div>
 
       {/* Unified Glassmorphic Action Tools */}
       <div className="hud-actions-group">
+        {!hasAnyApiKey && (
+          <button
+            type="button"
+            onClick={canUseByok ? onUseByok : onGoSettings}
+            className="hud-glass-btn"
+          >
+            <RiIcon icon="ri:key-2-line" width={ICON_SIZE.xs} height={ICON_SIZE.xs} />
+            <span>{canUseByok ? '改用我的 Key' : '設定 API Key'}</span>
+          </button>
+        )}
+
         <button
           onClick={() => setShowTemplate(prev => !prev)}
           className={`hud-glass-btn ${showTemplate ? 'active' : ''}`}
           title="查看指令模板"
+          aria-expanded={showTemplate}
         >
           <RiIcon icon="ri:file-text-line" width={ICON_SIZE.xs} height={ICON_SIZE.xs} />
-          <span>{showTemplate ? '隐藏模板' : '查看模板'}</span>
+          <span>{showTemplate ? '隱藏模板' : '查看模板'}</span>
         </button>
 
         <button
           onClick={onReset}
           className="hud-glass-btn"
-          title="重新开始"
+          title="重新開始"
         >
           <RiIcon icon="ri:refresh-line" width={ICON_SIZE.xs} height={ICON_SIZE.xs} />
-          <span>重置</span>
+          <span>重設</span>
         </button>
 
         <button
           onClick={() => setIsFocusMode(!isFocusMode)}
           className={`hud-glass-btn ${isFocusMode ? 'active' : ''}`}
-          aria-label={isFocusMode ? '退出专注模式' : '进入专注模式'}
+          aria-label={isFocusMode ? '退出專注模式' : '進入專注模式'}
         >
           <RiIcon icon={isFocusMode ? 'ri:fullscreen-exit-line' : 'ri:fullscreen-line'} width={ICON_SIZE.sm} height={ICON_SIZE.sm} />
         </button>
@@ -702,12 +815,15 @@ function RunnerSetupPanel({
   promptContent,
   prompt,
   hasAnyApiKey,
+  configuredProviders,
+  setMode,
   selectedProvider,
   setSelectedProvider,
   selectedModelId,
   setSelectedModelId,
   availableModels,
   testInput,
+  trialTurns,
   setTestInput,
   isRunning,
   onRun,
@@ -718,12 +834,15 @@ function RunnerSetupPanel({
   promptContent: string;
   prompt: Prompt;
   hasAnyApiKey: boolean;
+  configuredProviders: AIProvider[];
+  setMode: (mode: 'trial' | 'byok') => void;
   selectedProvider: AIProvider;
   setSelectedProvider: (p: AIProvider) => void;
   selectedModelId: string;
   setSelectedModelId: (m: string) => void;
   availableModels: AIModelConfig[];
   testInput: string;
+  trialTurns: number;
   setTestInput: (input: string) => void;
   isRunning: boolean;
   onRun: () => void;
@@ -731,171 +850,94 @@ function RunnerSetupPanel({
   prefilledInput: string;
   inputRef: React.RefObject<HTMLTextAreaElement | null>;
 }) {
-  const [isTemplateCollapsed, setIsTemplateCollapsed] = useState(true);
   const [isInputFocused, setIsInputFocused] = useState(false);
   const usagePlan = getPromptUsagePlan(prompt);
 
   return (
-    <div className="flex flex-col gap-6 w-full">
-      <PromptUsageNotice prompt={prompt} />
-      {prompt.sampleInput && <button type="button" className="btn-secondary self-start" onClick={() => { setTestInput(prompt.sampleInput || ""); onInputChange(); }} disabled={isRunning}>使用示例输入</button>}
-      {/* 1. Prompt Preview Section */}
-      <section className="sandbox-preview-section">
-        <div className="sandbox-preview-header">
-          <span className="sandbox-preview-title">指令模板</span>
-          <button 
-            type="button"
-            className="btn-ghost preview-toggle-btn"
-            aria-expanded={!isTemplateCollapsed}
-            onClick={() => setIsTemplateCollapsed(!isTemplateCollapsed)}
-          >
-            {isTemplateCollapsed ? '展开模板' : '收起模板'}
-          </button>
-        </div>
-        {!isTemplateCollapsed && (
-          <div className="sandbox-preview-box animate-in fade-in slide-in-from-top-1 duration-150">
-            <pre className="mono-code">
-              <code>{promptContent}</code>
-            </pre>
-          </div>
-        )}
-      </section>
-
-      {/* 2. Interactive Test Sandbox Card */}
-      <section className="test-sandbox-card">
-        <div className="sandbox-card-header flex justify-between items-center">
-          <h3 className="sandbox-card-title">轻量文本试用</h3>
-          <span className="text-[11px] text-cyan-400 font-semibold px-2.5 py-0.5 rounded-full bg-cyan-950/60 border border-cyan-500/30">
-            支持继续追问
-          </span>
-        </div>
-
-        <p className="sandbox-input-guidance">
-          {usagePlan.hasVariables && <><strong>请先替换变量：</strong>{usagePlan.variables.slice(0, 6).join('、')}。 </>}
-          {usagePlan.needsText ? <><strong>再补充需要处理的文本。</strong></> : <><strong>请填写本次输入内容。</strong></>}
+    <div className="flex flex-col gap-4 w-full">
+      <section className="test-sandbox-card" aria-labelledby="trial-input-heading">
+        <h2 id="trial-input-heading" className="sandbox-card-title">輸入試用內容</h2>
+        <p id="trial-input-hint" className="sandbox-input-guidance">
+          {prompt.inputHint || (usagePlan.needsText ? '貼上要處理的文字。' : '輸入文字或使用示例開始。')}
         </p>
 
-        {/* Integrated shared keys warning Notice */}
-        {!hasAnyApiKey && (
-          <div className="sandbox-inline-notice">
-            <span className="notice-icon">
-              <RiIcon icon="ri:information-line" width={ICON_SIZE.sm} height={ICON_SIZE.sm} />
-            </span>
-            <span className="notice-text">
-              平台免费模型：每次体验最多 5 轮。长内容请缩短为片段；个人 API Key 可在{' '}
-              <a href="/settings" className="notice-link font-medium">模型设置</a>中设置，仍遵守轻量试用的输入预算。
-            </span>
-          </div>
-        )}
-
-        {/* Engine Selector inside Sandbox Card */}
-        {hasAnyApiKey && (
-          <div className="sandbox-engine-row">
-            <div className="engine-select-group">
-              <label htmlFor="provider-select">服务商</label>
-              <select
-                id="provider-select"
-                className="input-base"
-                value={selectedProvider}
-                onChange={(e) => setSelectedProvider(e.target.value as AIProvider)}
-              >
-                <option value="gemini">Google Gemini</option>
-                <option value="openai">OpenAI</option>
-                <option value="anthropic">Anthropic Claude</option>
-                <option value="nvidia">NVIDIA NIM</option>
-                <option value="groq">Groq</option>
-                <option value="deepseek">DeepSeek</option>
-              </select>
-            </div>
-            
-            <div className="engine-select-group">
-              <label htmlFor="model-select">模型</label>
-              <select
-                id="model-select"
-                className="input-base"
-                value={selectedModelId}
-                onChange={(e) => setSelectedModelId(e.target.value)}
-                disabled={availableModels.length === 0}
-              >
-                {availableModels.length === 0 ? (
-                  <option value="">暂无可用模型</option>
-                ) : (
-                  availableModels.map(model => (
-                    <option key={model.id} value={model.id}>
-                      {model.name}
-                    </option>
-                  ))
-                )}
-              </select>
-            </div>
-          </div>
-        )}
-
-        {/* Console-input wrapper */}
-        <div className={`console-input-wrapper ${isInputFocused ? 'focused' : ''} ${!testInput.trim() ? 'needs-input' : ''}`}>
+        <div className={`console-input-wrapper ${isInputFocused ? 'focused' : ''}`}>
           <textarea
             id="test-input"
             ref={inputRef}
             className="console-textarea"
-            aria-label={prompt.inputHint || "试用输入"}
-            placeholder={prompt.inputHint || "输入内容，或点击上方使用示例输入"}
+            aria-labelledby="trial-input-heading"
+            aria-describedby="trial-input-hint"
+            placeholder="輸入文字…"
             value={testInput}
-            onChange={(e) => { setTestInput(e.target.value); onInputChange(); }}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && !window.matchMedia('(pointer: coarse)').matches) {
-                e.preventDefault();
-                onRun();
+            onChange={event => { setTestInput(event.target.value); onInputChange(); }}
+            onKeyDown={event => {
+              if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing && !window.matchMedia('(pointer: coarse)').matches) {
+                event.preventDefault();
+                if (!isRunning) onRun();
               }
             }}
             onFocus={() => setIsInputFocused(true)}
             onBlur={() => setIsInputFocused(false)}
-            disabled={isRunning}
           />
           {prefilledInput && testInput === prefilledInput && (
-            <div className="sandbox-prefill-notice" role="status">
-              <RiIcon icon="ri:magic-line" width={ICON_SIZE.sm} height={ICON_SIZE.sm} />
-              <span>已带入详情页填写的输入内容，请确认后运行。</span>
-              <button
-                type="button"
-                onClick={() => {
-                  setTestInput('');
-                  onInputChange();
-                }}
-              >
-                清空
-              </button>
-            </div>
+            <p className="sandbox-prefill-notice" role="status">已帶入詳情頁的輸入，請確認後執行。</p>
           )}
-          
           <div className="console-action-bar">
-            <span className="console-hint">
-              {promptContent.includes('{{input}}')
-                ? '{{input}} 会在首轮替换为下方输入；请输入正文后再运行。'
-                : '填写正文或使用示例输入，然后点击运行。桌面端可按 Enter 运行。'}
-            </span>
-            <button
-              className="btn-primary console-execute-btn"
-              onClick={onRun}
-              disabled={isRunning}
-            >
-              {isRunning ? (
-                <>
-                  <svg className="animate-spin h-3.5 w-3.5 text-zinc-950 mr-1.5" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
-                    <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
-                    <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-                  </svg>
-                  <span>正在运行…</span>
-                </>
-              ) : (
-                <>
-                  <RiIcon icon="ri:play-fill" width={ICON_SIZE.xs} height={ICON_SIZE.xs} style={{ marginRight: '6px' }} /> 
-                  <span>运行试用</span>
-                </>
-              )}
-            </button>
+            {prompt.sampleInput && <button type="button" className="btn-secondary runner-sample-button" onClick={() => {
+              setTestInput(prompt.sampleInput || '');
+              onInputChange();
+              inputRef.current?.focus({ preventScroll: true });
+            }}>使用示例</button>}
+            <button type="button" className="btn-primary console-execute-btn" onClick={onRun} disabled={isRunning}>開始試用</button>
           </div>
         </div>
+        <p className="runner-mode-note">
+          {hasAnyApiKey
+            ? `這次由 ${PROVIDER_LABELS[selectedProvider]} 處理，使用你的 API Key。`
+            : `使用平台免費模型，每次最多 ${MAX_TURNS} 輪。${trialTurns ? `已使用 ${trialTurns} 輪。` : ''}輸入會交由模型服務商處理。`}
+        </p>
       </section>
+
+      {configuredProviders.length > 0 ? (
+        <details className="rounded-lg border border-zinc-700 px-3 py-2 text-sm">
+          <summary className="cursor-pointer runner-disclosure">試用模型設定</summary>
+          <div className="engine-select-group">
+            <label htmlFor="runner-mode">試用方式</label>
+            <select id="runner-mode" className="input-base" value={hasAnyApiKey ? 'byok' : 'trial'}
+              onChange={event => setMode(event.target.value === 'byok' ? 'byok' : 'trial')} disabled={isRunning}>
+              <option value="trial">平台免費試用</option>
+              <option value="byok">使用我的 API Key</option>
+            </select>
+          </div>
+          {hasAnyApiKey && (
+            <div className="sandbox-engine-row">
+              <div className="engine-select-group">
+                <label htmlFor="provider-select">服務商</label>
+                <select id="provider-select" className="input-base" value={selectedProvider}
+                  onChange={event => setSelectedProvider(event.target.value as AIProvider)}>
+                  {configuredProviders.map(provider => <option value={provider} key={provider}>{PROVIDER_LABELS[provider]}</option>)}
+                </select>
+              </div>
+              <div className="engine-select-group">
+                <label htmlFor="model-select">模型</label>
+                <select id="model-select" className="input-base" value={selectedModelId}
+                  onChange={event => setSelectedModelId(event.target.value)} disabled={!availableModels.length}>
+                  {availableModels.length === 0 && <option value="">暫無可用模型</option>}
+                  {availableModels.map(model => <option key={model.id} value={model.id}>{model.name}</option>)}
+                </select>
+              </div>
+            </div>
+          )}
+        </details>
+      ) : <Link className="runner-settings-link" to="/settings">設定個人 API Key</Link>}
+
+      <details className="sandbox-preview-section">
+        <summary className="cursor-pointer runner-disclosure">查看指令模板</summary>
+        <div className="sandbox-preview-box">
+          <pre className="mono-code"><code>{promptContent}</code></pre>
+        </div>
+      </details>
     </div>
   );
 }
@@ -909,7 +951,7 @@ function InteractiveChatFeed({
   messages: ChatMessage[];
   isRunning: boolean;
   testError: string;
-  onRetryLast: () => void;
+  onRetryLast?: () => void;
 }) {
   const [copiedMsgId, setCopiedMsgId] = useState<string | null>(null);
   const [copyError, setCopyError] = useState('');
@@ -936,7 +978,7 @@ function InteractiveChatFeed({
                 <div className="chat-user-header">
                   <div className="flex items-center gap-1.5">
                     <RiIcon icon="ri:user-3-line" width={ICON_SIZE.xs} height={ICON_SIZE.xs} />
-                    <span>You</span>
+                    <span>你</span>
                   </div>
                   <span className="text-[10px] text-cyan-300/80 font-mono">
                     第 {userTurnIndex} 轮
@@ -977,9 +1019,9 @@ function InteractiveChatFeed({
                                     title="复制回复"
                     >
                       {copiedMsgId === msg.id ? (
-                        <><RiIcon icon="ri:checkbox-circle-fill" width={ICON_SIZE.xs} height={ICON_SIZE.xs} className="text-emerald-400" /> Copied</>
+                        <><RiIcon icon="ri:checkbox-circle-fill" width={ICON_SIZE.xs} height={ICON_SIZE.xs} className="text-emerald-400" /> 已複製</>
                       ) : (
-                        <><RiIcon icon="ri:clipboard-line" width={ICON_SIZE.xs} height={ICON_SIZE.xs} /> Copy</>
+                        <><RiIcon icon="ri:clipboard-line" width={ICON_SIZE.xs} height={ICON_SIZE.xs} /> 複製</>
                       )}
                     </button>
                   )}
@@ -1102,16 +1144,16 @@ function InteractiveChatFeed({
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2 font-semibold text-xs text-red-400">
               <RiIcon icon="ri:error-warning-line" width={ICON_SIZE.md} height={ICON_SIZE.md} />
-              试用失败
+              試用失敗
             </div>
-            <button
+            {onRetryLast && <button
               onClick={onRetryLast}
               className="btn-secondary py-1 px-3 text-xs gap-1 flex items-center border-red-500/30 hover:border-red-400 text-red-300"
             >
-              <RiIcon icon="ri:refresh-line" width={ICON_SIZE.xs} height={ICON_SIZE.xs} /> 恢复输入
-            </button>
+              <RiIcon icon="ri:refresh-line" width={ICON_SIZE.xs} height={ICON_SIZE.xs} /> 還原輸入
+            </button>}
           </div>
-          <pre className="whitespace-pre-wrap font-mono text-xs leading-relaxed m-0 bg-black/40 p-3 rounded-lg border border-red-500/20 text-red-200">
+          <pre role="alert" className="whitespace-pre-wrap break-words font-mono text-xs leading-relaxed m-0 bg-black/40 p-3 rounded-lg border border-red-500/20 text-red-200">
             {testError}
           </pre>
         </div>
@@ -1125,36 +1167,42 @@ function ContinuousChatInput({
   setTestInput,
   isRunning,
   isMaxTurnsReached,
-  turnCount,
   maxTurns,
+  runStatus,
   onSend,
+  onStop,
   onInputChange,
-  onRestart
+  onRestart,
+  inputRef,
+  turnLimitRef
 }: {
   testInput: string;
   setTestInput: (s: string) => void;
   isRunning: boolean;
   isMaxTurnsReached: boolean;
-  turnCount: number;
   maxTurns: number;
+  runStatus: string;
   onSend: () => void;
+  onStop: () => void;
   onInputChange: () => void;
   onRestart: () => void;
+  inputRef: React.RefObject<HTMLTextAreaElement | null>;
+  turnLimitRef: React.RefObject<HTMLDivElement | null>;
 }) {
   const [isFocused, setIsFocused] = useState(false);
 
-  if (isMaxTurnsReached) {
+  if (isMaxTurnsReached && !isRunning) {
     return (
-      <div className="w-full bg-[#0d121d] border border-white/10 p-3.5 rounded-xl flex items-center justify-between gap-3 text-xs text-zinc-300 shadow-lg">
+      <div ref={turnLimitRef} tabIndex={-1} className="w-full bg-[#0d121d] border border-white/10 p-3.5 rounded-xl flex items-center justify-between gap-3 text-xs text-zinc-300 shadow-lg">
         <div className="flex items-center gap-2">
           <RiIcon icon="ri:lock-2-line" width={ICON_SIZE.md} height={ICON_SIZE.md} className="text-amber-400" />
-          <span>Demo turn limit reached ({maxTurns}/{maxTurns}). See options below to continue or save.</span>
+          <span>{runStatus && <span aria-hidden="true">{runStatus} </span>}本次試用已用完 {maxTurns} 輪。</span>
         </div>
         <button
           onClick={onRestart}
-          className="btn-secondary py-1.5 px-3 text-xs flex items-center gap-1 shrink-0 text-zinc-200 hover:text-white"
+          className="btn-secondary min-h-11 py-1.5 px-3 text-xs flex items-center gap-1 shrink-0 text-zinc-200 hover:text-white"
         >
-          <RiIcon icon="ri:refresh-line" width={ICON_SIZE.xs} height={ICON_SIZE.xs} /> 重新开始
+          <RiIcon icon="ri:refresh-line" width={ICON_SIZE.xs} height={ICON_SIZE.xs} /> {testInput.trim() ? '保留輸入並重開' : '重新開始'}
         </button>
       </div>
     );
@@ -1164,46 +1212,33 @@ function ContinuousChatInput({
     <div className={`floating-input-deck ${isFocused ? 'focused' : ''}`}>
       <textarea
         className="deck-textarea"
-        aria-label="输入追问或新的文本片段"
-        placeholder={`第 ${turnCount + 1} 轮：输入追问或新的文本片段…`}
+        ref={inputRef}
+        aria-label="輸入追問或新的文字片段"
+        placeholder="輸入追問或新的文字片段…"
         value={testInput}
         onChange={(e) => { setTestInput(e.target.value); onInputChange(); }}
         onKeyDown={(e) => {
-          if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && !window.matchMedia('(pointer: coarse)').matches) {
+          if (!isRunning && e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && !window.matchMedia('(pointer: coarse)').matches) {
             e.preventDefault();
             onSend();
           }
         }}
         onFocus={() => setIsFocused(true)}
         onBlur={() => setIsFocused(false)}
-        disabled={isRunning}
+        readOnly={isRunning}
         rows={2}
       />
 
       <div className="deck-footer">
-        <span className="text-[11px] text-zinc-400">
-          第 <strong className="text-cyan-400">{turnCount + 1}</strong> 轮{maxTurns ? ` / ${maxTurns}` : ""} · 点击发送继续对话
-        </span>
+        <p className="text-xs text-zinc-400" aria-hidden="true">{runStatus}</p>
 
         <button
-          className="deck-send-btn"
-          onClick={onSend}
-          disabled={isRunning}
+          type="button"
+          className={isRunning ? 'btn-secondary runner-stop' : 'deck-send-btn'}
+          onClick={isRunning ? onStop : onSend}
         >
-          {isRunning ? (
-            <>
-              <svg className="animate-spin h-3.5 w-3.5 text-zinc-950 mr-1" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
-                <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
-                <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-              </svg>
-              <span>Sending...</span>
-            </>
-          ) : (
-            <>
-              <RiIcon icon="ri:send-plane-fill" width={ICON_SIZE.xs} height={ICON_SIZE.xs} />
-              <span>Send Reply</span>
-            </>
-          )}
+          <RiIcon icon={isRunning ? 'ri:stop-fill' : 'ri:send-plane-fill'} width={ICON_SIZE.xs} height={ICON_SIZE.xs} />
+          <span>{isRunning ? '停止生成' : '送出追問'}</span>
         </button>
       </div>
     </div>

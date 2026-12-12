@@ -1,57 +1,51 @@
-import { Timestamp } from 'firebase-admin/firestore';
+import { applicationDefault, cert, getApp, getApps, initializeApp } from 'firebase-admin/app';
+import { getAuth, type DecodedIdToken } from 'firebase-admin/auth';
+import { FieldValue, getFirestore, type Firestore } from 'firebase-admin/firestore';
 
-let db: any = null;
-let dbInitialized = false;
+let database: Firestore | null | undefined;
 
-export async function initDb() {
-  if (dbInitialized) return db;
+export function initDb(): Firestore | null {
+  if (database !== undefined) return database;
 
   try {
-    const { initializeApp, getApps, cert } = await import('firebase-admin/app');
-    const { getFirestore } = await import('firebase-admin/firestore');
-
-    if (getApps().length === 0) {
-      const serviceAccountEnv = process.env.FIREBASE_SERVICE_ACCOUNT;
-      if (serviceAccountEnv) {
-        const serviceAccount = JSON.parse(serviceAccountEnv);
-        initializeApp({ credential: cert(serviceAccount) });
-      } else if (process.env.GOOGLE_APPLICATION_CREDENTIALS) {
-        initializeApp({ credential: cert(process.env.GOOGLE_APPLICATION_CREDENTIALS) });
-      } else if (process.env.VERCEL === '1') {
-        console.warn('[Backend DB] firebase-admin credentials missing in Vercel environment. Firestore is disabled to prevent hanging.');
-        dbInitialized = true;
-        db = null;
-        return null;
+    const projectId = process.env.FIREBASE_PROJECT_ID || 'prompt-kit-7a67e';
+    const serviceAccount = process.env.FIREBASE_SERVICE_ACCOUNT;
+    if (!getApps().some(app => app.name === '[DEFAULT]')) {
+      if (process.env.FIRESTORE_EMULATOR_HOST && process.env.FIREBASE_AUTH_EMULATOR_HOST) {
+        initializeApp({ projectId });
+      } else if (serviceAccount) {
+        initializeApp({ projectId, credential: cert(JSON.parse(serviceAccount)) });
+      } else if (process.env.GOOGLE_APPLICATION_CREDENTIALS || process.env.K_SERVICE) {
+        initializeApp({ projectId, credential: applicationDefault() });
       } else {
-        // Fallback for local development when credentials envs aren't configured
-        initializeApp({ projectId: 'prompt-kit-7a67e' });
+        database = null;
+        return database;
       }
     }
+    database = getFirestore(getApp());
+  } catch {
+    console.warn('[Firebase Admin] Initialization failed.');
+    database = null;
+  }
+  return database;
+}
 
-    db = getFirestore();
-    dbInitialized = true;
-    return db;
-  } catch (error) {
-    console.warn('[Backend DB] Failed to initialize firebase-admin:', error);
-    dbInitialized = true;
-    db = null;
+export async function verifyFirebaseToken(authorization: unknown): Promise<DecodedIdToken | null> {
+  const token = typeof authorization === 'string' ? /^Bearer ([^\s]+)$/i.exec(authorization)?.[1] : undefined;
+  if (!token || !initDb()) return null;
+  try {
+    return await getAuth().verifyIdToken(token);
+  } catch {
     return null;
   }
 }
 
 export async function getPlatformConfig() {
-  try {
-    const firestore = await initDb();
-    if (!firestore) return null;
-    const docRef = firestore.collection('platform_config').doc('default');
-    const docSnap = await docRef.get();
-    if (docSnap.exists) {
-      return docSnap.data();
-    }
-  } catch (error) {
-    console.error('[Backend DB] Failed to fetch platform config:', error);
-  }
-  return null;
+  const firestore = initDb();
+  if (!firestore) return null;
+  const config = await firestore.collection('platform_config').doc('default').get();
+  const data = config.data();
+  return data ? { defaultProvider: data.defaultProvider, defaultModel: data.defaultModel } : null;
 }
 
 export async function savePlatformConfig(config: {
@@ -59,19 +53,10 @@ export async function savePlatformConfig(config: {
   defaultModel: string;
   updatedBy: string;
 }) {
-  try {
-    const firestore = await initDb();
-    if (!firestore) throw new Error('Database is not initialized');
-    const docRef = firestore.collection('platform_config').doc('default');
-    await docRef.set({
-      defaultProvider: config.defaultProvider,
-      defaultModel: config.defaultModel,
-      updatedAt: Timestamp.now(),
-      updatedBy: config.updatedBy,
-    }, { merge: true });
-    console.log('[Backend DB] Saved platform config:', config);
-  } catch (error) {
-    console.error('[Backend DB] Failed to save platform config:', error);
-    throw error;
-  }
+  const firestore = initDb();
+  if (!firestore) throw new Error('Firebase is unavailable.');
+  await firestore.collection('platform_config').doc('default').set({
+    ...config,
+    updatedAt: FieldValue.serverTimestamp(),
+  }, { merge: true });
 }

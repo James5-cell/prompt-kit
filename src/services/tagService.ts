@@ -3,6 +3,7 @@
 
 import { type Tag } from '../types';
 import { firebaseService, isCurrentUserAdmin } from '../storage/firebase';
+import { promptService } from './promptService';
 import { generateId } from '../utils/id';
 
 /**
@@ -86,21 +87,16 @@ export class TagService {
   async deleteTag(id: string): Promise<void> {
     await this.requireAdmin();
     // Remove tag references from prompts
-    const allPrompts = await firebaseService.getAllPrompts();
-    for (const prompt of allPrompts) {
-      if (prompt.tagIds?.includes(id)) {
-        const updatedTagIds = prompt.tagIds.filter((tid) => tid !== id);
-        const updatedTagNames = (prompt.tagNames ?? []).filter((_name, idx) => {
-          // tagNames and tagIds are parallel arrays
-          return prompt.tagIds![idx] !== id;
-        });
-        await firebaseService.savePrompt({
-          ...prompt,
-          tagIds: updatedTagIds,
-          tagNames: updatedTagNames,
-          updatedAt: Date.now(),
-        });
-      }
+    const linkedPrompts = await firebaseService.getPromptsWithTag(id);
+    if (linkedPrompts.some(prompt => prompt.tagIds?.length !== prompt.tagNames?.length)) {
+      throw new Error('部分指令的标签资料不完整，请修正这些指令后再删除标签。');
+    }
+    for (const prompt of linkedPrompts) {
+      const tagIds = prompt.tagIds ?? [];
+      await promptService.updatePrompt(prompt.id, {
+        tagIds: tagIds.filter(tagId => tagId !== id),
+        tagNames: (prompt.tagNames ?? []).filter((_, index) => tagIds[index] !== id),
+      }, prompt.updatedAt);
     }
     await firebaseService.deleteTag(id);
   }

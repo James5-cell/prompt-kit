@@ -1,47 +1,117 @@
-// 导出工具
+// Prompt backup export utilities.
 
-import { type Prompt, type ExportFormat } from '../types';
+import { type ExportFormat, type Prompt } from '../types';
+import {
+  PROMPT_BACKUP_FORMAT,
+  PROMPT_BACKUP_VERSION,
+} from './import';
+
+export const CSV_HEADERS = [
+  'ID',
+  '标题',
+  '内容',
+  'Tags',
+  'Category',
+  '创建时间',
+  '更新时间',
+  'Favorite',
+  'Usage Count',
+  'Last Used At',
+  'Slug',
+  'Summary',
+  'Language',
+  'Status',
+  'Visibility',
+  'Tag IDs',
+  'Search Tokens',
+  'Run Count',
+  'Created By',
+  'Updated By',
+  'Is Deleted',
+  'Sample Output',
+  'Sample Input',
+  'Usage Mode',
+  'Input Hint',
+  'Output Hint',
+  'Usage Notes',
+  'Trial Input Max Chars',
+] as const;
+
+interface PromptBackupV1 {
+  format: typeof PROMPT_BACKUP_FORMAT;
+  version: typeof PROMPT_BACKUP_VERSION;
+  exportedAt: string;
+  count: number;
+  prompts: Prompt[];
+}
+
+function serializeCell(value: unknown): string {
+  if (value === undefined || value === null) return '';
+  if (Array.isArray(value)) return JSON.stringify(value);
+  return String(value);
+}
+
+function escapeCsvCell(value: unknown): string {
+  return `"${serializeCell(value).replace(/"/g, '""')}"`;
+}
 
 /**
- * 导出为 JSON
+ * Export a versioned JSON backup. All defined Prompt schema fields are retained.
  */
 export function exportToJSON(prompts: Prompt[]): string {
-  return JSON.stringify(prompts, null, 2);
+  const backup: PromptBackupV1 = {
+    format: PROMPT_BACKUP_FORMAT,
+    version: PROMPT_BACKUP_VERSION,
+    exportedAt: new Date().toISOString(),
+    count: prompts.length,
+    prompts,
+  };
+  return JSON.stringify(backup, null, 2);
 }
 
 /**
- * 导出为 CSV
+ * Export a full-schema CSV. The first seven headers remain compatible with
+ * historical Prompt Kit exports.
  */
 export function exportToCSV(prompts: Prompt[]): string {
-  const headers = [
-    'ID',
-    '标题',
-    '内容',
-    'Tags',
-    'Category',
-    '创建时间',
-    '更新时间',
-  ];
-
-  const rows = prompts.map((p) => [
-    p.id,
-    p.title,
-    p.content,
-    (p.tagNames ?? []).join('; '),
-    p.category ?? '',
-    new Date(p.createdAt).toLocaleString(),
-    new Date(p.updatedAt).toLocaleString(),
+  const rows = prompts.map((prompt) => [
+    prompt.id,
+    prompt.title,
+    prompt.content,
+    prompt.tagNames,
+    prompt.category,
+    prompt.createdAt,
+    prompt.updatedAt,
+    prompt.favorite,
+    prompt.usageCount,
+    prompt.lastUsedAt,
+    prompt.slug,
+    prompt.summary,
+    prompt.language,
+    prompt.status,
+    prompt.visibility,
+    prompt.tagIds,
+    prompt.searchTokens,
+    prompt.runCount,
+    prompt.createdBy,
+    prompt.updatedBy,
+    prompt.isDeleted,
+    prompt.sampleOutput,
+    prompt.sampleInput,
+    prompt.usageMode,
+    prompt.inputHint,
+    prompt.outputHint,
+    prompt.usageNotes,
+    prompt.trialInputMaxChars,
   ]);
 
-  const csvContent = [headers, ...rows]
-    .map((row) => row.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(','))
-    .join('\n');
-
-  return csvContent;
+  return [CSV_HEADERS, ...rows]
+    .map((row) => row.map(escapeCsvCell).join(','))
+    .join('\r\n');
 }
 
 /**
- * 导出为 Markdown
+ * Export a readable Markdown document.
  */
 export function exportToMarkdown(prompts: Prompt[]): string {
   let markdown = '# Prompt 知识库导出\n\n';
@@ -54,10 +124,12 @@ export function exportToMarkdown(prompts: Prompt[]): string {
 
     markdown += `**内容**:\n\`\`\`\n${prompt.content}\n\`\`\`\n\n`;
 
-    markdown += `**元数据**:\n`;
+    markdown += '**元数据**:\n';
     markdown += `- ID: ${prompt.id}\n`;
     if (prompt.category) markdown += `- Category: ${prompt.category}\n`;
-    if (prompt.tagNames && prompt.tagNames.length > 0) markdown += `- Tags: ${prompt.tagNames.join(', ')}\n`;
+    if (prompt.tagNames && prompt.tagNames.length > 0) {
+      markdown += `- Tags: ${prompt.tagNames.join(', ')}\n`;
+    }
     if (prompt.language) markdown += `- Language: ${prompt.language}\n`;
     markdown += `- 创建时间: ${new Date(prompt.createdAt).toLocaleString()}\n`;
     markdown += `- 更新时间: ${new Date(prompt.updatedAt).toLocaleString()}\n\n`;
@@ -68,9 +140,6 @@ export function exportToMarkdown(prompts: Prompt[]): string {
   return markdown;
 }
 
-/**
- * 导出 Prompt
- */
 export function exportPrompts(prompts: Prompt[], format: ExportFormat): string {
   switch (format) {
     case 'json':
@@ -84,9 +153,6 @@ export function exportPrompts(prompts: Prompt[], format: ExportFormat): string {
   }
 }
 
-/**
- * 下载文件
- */
 export function downloadFile(content: string, filename: string, mimeType: string): void {
   const blob = new Blob([content], { type: mimeType });
   const url = URL.createObjectURL(blob);
@@ -99,9 +165,6 @@ export function downloadFile(content: string, filename: string, mimeType: string
   URL.revokeObjectURL(url);
 }
 
-/**
- * 导出并下载
- */
 export function exportAndDownload(prompts: Prompt[], format: ExportFormat): void {
   const content = exportPrompts(prompts, format);
   const extensions = {
@@ -117,4 +180,3 @@ export function exportAndDownload(prompts: Prompt[], format: ExportFormat): void
   const filename = `prompt-kit-export-${Date.now()}${extensions[format]}`;
   downloadFile(content, filename, mimeTypes[format]);
 }
-

@@ -1,7 +1,8 @@
-import { buildTrialSystem, trialBudgetError, getTrialInputLimit } from '../utils/trialBudget';
+import { getTrialInputLimit } from '../utils/trialBudget';
+import { validatePromptForSave } from '../utils/promptValidation';
 import { useEffect, useRef, useState } from 'react';
 import { useBlocker, useParams, useNavigate } from 'react-router-dom';
-import { type Prompt, type PromptStatus, type Tag } from '../types';
+import { type Prompt, type PromptStatus, type PromptVisibility, type Tag } from '../types';
 import { promptService } from '../services/promptService';
 import { tagService } from '../services/tagService';
 import { useAuth } from '../auth/AuthContext';
@@ -15,7 +16,8 @@ export default function PromptEditor() {
   const { id } = useParams<{ id: string }>();
   const isNew = !id || id === 'new';
   const navigate = useNavigate();
-  const { isAdmin } = useAuth();
+  const { isAdmin, isAuthReady, user } = useAuth();
+  const adminUid = isAdmin ? user?.uid : undefined;
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
   const [saveError, setSaveError] = useState('');
@@ -27,6 +29,10 @@ export default function PromptEditor() {
   const [language, setLanguage] = useState('');
   const [summary, setSummary] = useState('');
   const [status, setStatus] = useState<PromptStatus>('draft');
+  const [visibility, setVisibility] = useState<PromptVisibility>('public');
+  const [loadedFor, setLoadedFor] = useState('');
+  const editorKey = JSON.stringify([adminUid, id]);
+  const sourceRevision = useRef<number | undefined>(undefined);
   const [usageMode, setUsageMode] = useState<NonNullable<Prompt['usageMode']>>('external');
   const [inputHint, setInputHint] = useState('');
   const [outputHint, setOutputHint] = useState('');
@@ -40,8 +46,8 @@ export default function PromptEditor() {
   const [newTagName, setNewTagName] = useState('');
   const initialValues = useRef<string | null>(null);
   const allowNavigation = useRef(false);
-  const currentValues = JSON.stringify({ title, content, favorite, category, language, summary, status, usageMode, inputHint, outputHint, usageNotes, sampleInput, sampleOutput, selectedTagIds, newTagName });
-  const isDirty = initialValues.current !== null && initialValues.current !== currentValues;
+  const currentValues = JSON.stringify({ title, content, favorite, category, language, summary, status, visibility, usageMode, inputHint, outputHint, usageNotes, sampleInput, sampleOutput, selectedTagIds, newTagName });
+  const isDirty = isAdmin && loadedFor === editorKey && initialValues.current !== null && initialValues.current !== currentValues;
   const blocker = useBlocker(({ currentLocation, nextLocation }) => isDirty && !allowNavigation.current && (currentLocation.pathname !== nextLocation.pathname || currentLocation.search !== nextLocation.search));
 
   useEffect(() => {
@@ -62,21 +68,39 @@ export default function PromptEditor() {
   }, [isDirty]);
 
   useEffect(() => {
-    // Load available tags
-    const unsubscribeTags = tagService.subscribeToTags((tags) => {
-      setAllTags(tags.filter((t) => t.isActive));
+    if (!isAuthReady || !adminUid) return;
+    setLoadError('');
+    setIsLoading(true);
+    initialValues.current = null;
+    allowNavigation.current = false;
+    sourceRevision.current = undefined;
+    let active = true;
+    const unsubscribeTags = tagService.subscribeToTags(tags => {
+      if (active) setAllTags(tags.filter(tag => tag.isActive));
     });
 
-    if (id && id !== 'new') {
-      loadPrompt();
-    } else {
-      setIsLoading(false);
-    }
+    const read = !isNew && id ? promptService.getPrompt(id, 'admin') : Promise.resolve(null);
+    read.then(loaded => {
+      if (!active) return;
+      if (loaded) {
+        applyLoadedPrompt(loaded);
+        sourceRevision.current = loaded.updatedAt;
+      } else if (isNew) {
+        applyLoadedPrompt({ id: '', title: '', content: '', createdAt: 0, updatedAt: 0, status: 'draft', visibility: 'public' });
+      } else {
+        setLoadError('找不到这条指令，可能已被删除。');
+      }
+    }).catch(() => {
+      if (active) setLoadError('无法读取这条指令，请返回指令库后重试。');
+    }).finally(() => {
+      if (active) {
+        setLoadedFor(editorKey);
+        setIsLoading(false);
+      }
+    });
 
-    return () => {
-      if (unsubscribeTags) unsubscribeTags();
-    };
-  }, [id]);
+    return () => { active = false; unsubscribeTags?.(); };
+  }, [adminUid, editorKey, id, isAuthReady, isNew]);
 
   function applyLoadedPrompt(loaded: Prompt) {
     setTitle(loaded.title);
@@ -88,6 +112,8 @@ export default function PromptEditor() {
     setSelectedTagIds(loaded.tagIds || []);
     const loadedStatus = loaded.status || 'draft';
     setStatus(loadedStatus === 'active' ? 'published' : loadedStatus);
+    setVisibility(loaded.visibility ?? 'private');
+    setNewTagName('');
     setSampleOutput(loaded.sampleOutput || '');
     setUsageMode(loaded.usageMode ?? 'external');
     setInputHint(loaded.inputHint || '');
@@ -96,19 +122,7 @@ export default function PromptEditor() {
     setSampleInput(loaded.sampleInput || '');
   }
 
-  async function loadPrompt() {
-    if (!id) return;
-    setIsLoading(true);
-    try {
-      const loaded = await promptService.getPrompt(id);
-      if (loaded) applyLoadedPrompt(loaded);
-      else setLoadError('找不到这条指令，可能已被删除。');
-    } catch {
-      setLoadError('无法读取这条指令，请返回指令库后重试。');
-    } finally {
-      setIsLoading(false);
-    }
-  }
+
 
   function toggleTag(tagId: string) {
     setSelectedTagIds((prev) =>
@@ -141,7 +155,8 @@ export default function PromptEditor() {
       summary: summary.trim() || '',
       tagIds: selectedTagIds,
       tagNames: tagNames,
-      status: status,
+      status,
+      visibility,
       sampleOutput: sampleOutput.trim() || '',
       trialInputMaxChars: usageMode === 'external' ? 0 : getTrialInputLimit(content),
       usageMode, inputHint: inputHint.trim(), outputHint: outputHint.trim(),
@@ -154,34 +169,23 @@ export default function PromptEditor() {
       setSaveError('需要管理员权限才能保存指令。');
       return;
     }
-    if (!title.trim()) {
-      setSaveError('请输入指令名称。');
-      document.getElementById('prompt-title')?.focus();
+    const promptData = buildPromptData();
+    const error = validatePromptForSave(promptData);
+    if (error) {
+      setSaveError(error);
+      const missingField = !title.trim() ? 'prompt-title' : !content.trim() ? 'prompt-content'
+        : !inputHint.trim() ? 'input-hint' : !outputHint.trim() ? 'output-hint'
+          : !usageNotes.trim() ? 'usage-notes' : 'sample-input';
+      document.getElementById(missingField)?.focus();
       return;
-    }
-
-    if (!content.trim()) { setSaveError('请输入完整指令内容。'); document.getElementById('prompt-content')?.focus(); return; }
-    if (status === 'published' && (!inputHint.trim() || !outputHint.trim() || !usageNotes.trim())) {
-      setSaveError('发布前请补齐输入要求、输出说明和使用条件。');
-      document.getElementById(!inputHint.trim() ? 'input-hint' : !outputHint.trim() ? 'output-hint' : 'usage-notes')?.focus(); return;
-    }
-    if (usageMode !== 'external') {
-      const limit = getTrialInputLimit(content);
-      if (limit === 0) { setSaveError('指令本身超出轻量试用预算，请精简指令或改为需要外部环境。'); return; }
-      if (status === 'published' && !sampleInput.trim()) { setSaveError('可试用指令发布前需要一个示例输入。'); document.getElementById('sample-input')?.focus(); return; }
-      if (sampleInput.trim()) {
-        const error = trialBudgetError(buildTrialSystem(content, sampleInput.trim()), [{ role: 'user', content: sampleInput.trim() }], limit);
-        if (error) { setSaveError(`示例输入无法试用：${error}`); return; }
-      }
     }
     setSaveError('');
     setIsSaving(true);
     try {
-      const promptData = buildPromptData();
       if (id === 'new' || !id) {
         await promptService.createPrompt(promptData);
       } else {
-        await promptService.updatePrompt(id, promptData);
+        await promptService.updatePrompt(id, promptData, sourceRevision.current);
       }
       allowNavigation.current = true;
       navigate('/prompts');
@@ -194,8 +198,12 @@ export default function PromptEditor() {
     }
   }
 
-  if (isLoading) {
+  if (!isAuthReady || (isAdmin && (isLoading || loadedFor !== editorKey))) {
     return <div className="loading" role="status">正在读取指令…</div>;
+  }
+
+  if (!isAdmin) {
+    return <div className="prompt-editor"><p role="alert">请使用管理员账号编辑指令。</p><button className="btn-secondary" onClick={() => navigate('/prompts')}>返回指令库</button></div>;
   }
 
   if (loadError) {
@@ -223,16 +231,16 @@ export default function PromptEditor() {
                 草稿
               </button>
               <button 
-                className={`status-toggle-btn ${status === 'published' ? 'active' : ''}`}
-                aria-pressed={status === 'published'}
-                onClick={() => setStatus('published')}
+                className={`status-toggle-btn ${status === 'published' && visibility === 'public' ? 'active' : ''}`}
+                aria-pressed={status === 'published' && visibility === 'public'}
+                onClick={() => { setStatus('published'); setVisibility('public'); }}
               >
                 已发布
               </button>
               <button 
                 className={`status-toggle-btn ${status === 'private' ? 'active' : ''}`}
                 aria-pressed={status === 'private'}
-                onClick={() => setStatus('private')}
+                onClick={() => { setStatus('private'); setVisibility('private'); }}
               >
                 私有
               </button>

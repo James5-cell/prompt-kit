@@ -1,10 +1,11 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 
 declare global {
   interface Window {
     dataLayer?: unknown[];
     gtag?: (...args: unknown[]) => void;
+    umami?: { track: (format: (payload: Record<string, unknown>) => Record<string, unknown>) => void };
   }
 }
 
@@ -47,10 +48,22 @@ function isValidGaId(id?: string): id is string {
   );
 }
 
+const TRACKED_PAGES = new Set(['/', '/about', '/prompts', '/dashboard', '/skill-lab', '/dev-library', '/ai-insights']);
+
+function trackedPage(pathname: string): string | null {
+  const trimmed = pathname.replace(/\/+$/, '') || '/';
+  const normalized = trimmed.toLowerCase();
+  if (TRACKED_PAGES.has(normalized)) return normalized;
+  if (/^\/p\/[A-Za-z0-9_.-]{1,128}$/.test(trimmed)) return trimmed;
+  return null;
+}
+
 export default function PostSomaAnalytics() {
   const location = useLocation();
   const initializedRef = useRef(false);
   const lastTrackedPathRef = useRef<string | null>(null);
+  const lastUmamiPathRef = useRef<string | null>(null);
+  const [umamiReady, setUmamiReady] = useState(false);
 
   const env = import.meta.env;
   const isProduction = env.PROD;
@@ -135,45 +148,61 @@ export default function PostSomaAnalytics() {
       initializedRef.current = true;
     }
 
-    if (
-      umamiWebsiteId &&
-      umamiScriptUrl &&
-      !document.getElementById('postsoma-umami-script')
-    ) {
-      const umamiScript = document.createElement('script');
-      umamiScript.id = 'postsoma-umami-script';
-      umamiScript.defer = true;
-      umamiScript.src = umamiScriptUrl;
-      umamiScript.setAttribute('data-website-id', umamiWebsiteId);
-      document.head.appendChild(umamiScript);
-    }
   }, [
     isProduction,
     rollupGaId,
     projectGaId,
     projectName,
     cognitiveLayer,
-    umamiWebsiteId,
-    umamiScriptUrl,
   ]);
+
+  useEffect(() => {
+    if (!isProduction || isLocalHostname(window.location.hostname) || !umamiWebsiteId || !umamiScriptUrl) return;
+    if (window.umami) { setUmamiReady(true); return; }
+
+    let script = document.getElementById('postsoma-umami-script');
+    if (!script) {
+      const tracker = document.createElement('script');
+      tracker.id = 'postsoma-umami-script';
+      tracker.async = true;
+      tracker.src = umamiScriptUrl;
+      tracker.setAttribute('data-website-id', umamiWebsiteId);
+      tracker.setAttribute('data-auto-track', 'false');
+      script = tracker;
+      document.head.appendChild(script);
+    }
+    const ready = () => setUmamiReady(Boolean(window.umami));
+    script.addEventListener('load', ready);
+    return () => script.removeEventListener('load', ready);
+  }, [isProduction, umamiWebsiteId, umamiScriptUrl]);
 
   useEffect(() => {
     if (!isProduction || typeof window === 'undefined') return;
     if (isLocalHostname(window.location.hostname)) return;
-    if (!initializedRef.current || typeof window.gtag !== 'function') return;
+    const analyticsPath = trackedPage(location.pathname);
+    if (!analyticsPath) {
+      lastTrackedPathRef.current = null;
+      lastUmamiPathRef.current = null;
+      return;
+    }
 
-    const fullPath = `${location.pathname}${location.search}`;
-    if (lastTrackedPathRef.current === fullPath) return;
-    lastTrackedPathRef.current = fullPath;
+    if (umamiReady && window.umami && lastUmamiPathRef.current !== analyticsPath) {
+      lastUmamiPathRef.current = analyticsPath;
+      void window.umami.track(payload => ({ ...payload, url: analyticsPath, title: 'Prompt Kit', referrer: '' }));
+    }
 
-    window.gtag('event', 'page_view', {
-      page_path: fullPath,
-      page_location: window.location.href,
-      page_title: document.title,
-      project_name: projectName,
-      cognitive_layer: cognitiveLayer,
-    });
-  }, [isProduction, location.pathname, location.search, projectName, cognitiveLayer]);
+    if (initializedRef.current && window.gtag && lastTrackedPathRef.current !== analyticsPath) {
+      lastTrackedPathRef.current = analyticsPath;
+      window.gtag('event', 'page_view', {
+        page_path: analyticsPath,
+        page_location: `${window.location.origin}${analyticsPath}`,
+        page_title: 'Prompt Kit',
+        page_referrer: '',
+        project_name: projectName,
+        cognitive_layer: cognitiveLayer,
+      });
+    }
+  }, [isProduction, location.pathname, projectName, cognitiveLayer, umamiReady]);
 
   return null;
 }

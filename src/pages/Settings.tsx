@@ -377,7 +377,7 @@ export default function Settings() {
         </div>
         <p className="settings-privacy-note">
           <RiIcon icon="ri:lock-2-line" width={14} height={14} aria-hidden="true" />
-          API Key 仅保存在当前浏览器本地，绝不上传服务器。
+          API Key 保存在当前浏览器。在线试用及部分连接测试会把所选金钥发送给本站服务器，由服务器转发给模型服务商。
         </p>
       </header>
 

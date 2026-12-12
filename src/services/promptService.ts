@@ -1,8 +1,9 @@
 // Prompt 服务层
 
 import { type Prompt, type PromptStatus, type SearchFilters } from '../types';
-import { firebaseService, isCurrentUserAdmin, getFirebaseUser } from '../storage/firebase';
+import { firebaseService, isCurrentUserAdmin, getFirebaseUser, type PromptScope } from '../storage/firebase';
 import { generateId } from '../utils/id';
+import { validatePromptForSave } from '../utils/promptValidation';
 
 /**
  * Generate lowercase search tokens from prompt fields.
@@ -82,9 +83,10 @@ export class PromptService {
       tagIds: data.tagIds ?? [],
       tagNames: data.tagNames ?? [],
       runCount: data.runCount ?? 0,
+      lastUsedAt: data.lastUsedAt,
       createdBy: user?.uid,
       updatedBy: user?.uid,
-      isDeleted: false,
+      isDeleted: data.isDeleted ?? false,
       sampleOutput: data.sampleOutput,
       sampleInput: data.sampleInput,
       usageMode: data.usageMode ?? 'external',
@@ -93,7 +95,9 @@ export class PromptService {
       usageNotes: data.usageNotes,
       trialInputMaxChars: data.trialInputMaxChars,
     };
-    // Auto-generate search tokens
+    const error = validatePromptForSave(prompt);
+    if (error) throw new Error(error);
+
     prompt.searchTokens = buildSearchTokens(prompt);
 
     // 使用 Firebase 服务（会自动同步到 IndexedDB）
@@ -104,9 +108,9 @@ export class PromptService {
   /**
    * 更新 Prompt
    */
-  async updatePrompt(id: string, updates: Partial<Prompt>): Promise<Prompt> {
+  async updatePrompt(id: string, updates: Partial<Prompt>, expectedUpdatedAt?: number): Promise<Prompt> {
     await this.requireAdmin();
-    const existing = await firebaseService.getPrompt(id);
+    const existing = await firebaseService.getPrompt(id, 'admin');
     if (!existing) {
       throw new Error(`Prompt ${id} not found`);
     }
@@ -126,11 +130,16 @@ export class PromptService {
       id,
       updatedAt: Date.now(),
     };
+    const changesPublication = updates.status !== undefined || updates.visibility !== undefined;
+    if (changesPublication || updates.title !== undefined || updates.content !== undefined || updates.usageMode !== undefined) {
+      const error = validatePromptForSave(updated, { requirePublicationDetails: changesPublication });
+      if (error) throw new Error(error);
+    }
     exactUpdates.searchTokens = buildSearchTokens(updated);
     updated.searchTokens = exactUpdates.searchTokens;
 
     // Use updatePromptDoc which uses genuine updateDoc API
-    await firebaseService.updatePromptDoc(id, exactUpdates);
+    await firebaseService.updatePromptDoc(id, exactUpdates, expectedUpdatedAt ?? existing.updatedAt);
     
     return updated;
   }
@@ -146,8 +155,8 @@ export class PromptService {
   /**
    * 获取 Prompt
    */
-  async getPrompt(id: string): Promise<Prompt | null> {
-    return firebaseService.getPrompt(id);
+  async getPrompt(id: string, scope: PromptScope = 'public'): Promise<Prompt | null> {
+    return firebaseService.getPrompt(id, scope);
   }
 
   /**
@@ -155,18 +164,18 @@ export class PromptService {
    * Used by the public /p/:id detail page.
    */
   async getPublishedPrompt(id: string): Promise<Prompt | null> {
-    const prompt = await firebaseService.getPrompt(id);
-    if (!prompt) return null;
-    if (prompt.isDeleted || prompt.visibility === 'private') return null;
-    if (!isPublishedStatus(prompt.status)) return null;
-    return prompt;
+    return firebaseService.getPrompt(id, 'public');
+  }
+
+  subscribeToPublishedPrompt(id: string, callback: (prompt: Prompt | null) => void, onError?: (error: unknown) => void): (() => void) | null {
+    return firebaseService.subscribeToPublishedPrompt(id, callback, onError);
   }
 
   /**
    * 获取所有 Prompt
    */
-  async getAllPrompts(): Promise<Prompt[]> {
-    return firebaseService.getAllPrompts();
+  async getAllPrompts(scope: PromptScope = 'public'): Promise<Prompt[]> {
+    return firebaseService.getAllPrompts(scope);
   }
 
   /**
@@ -179,8 +188,8 @@ export class PromptService {
   /**
    * 订阅实时更新
    */
-  subscribeToPrompts(callback: (prompts: Prompt[]) => void, onError?: (error: unknown) => void): (() => void) | null {
-    return firebaseService.subscribeToPrompts(callback, onError);
+  subscribeToPrompts(callback: (prompts: Prompt[]) => void, onError?: (error: unknown) => void, scope: PromptScope = 'public'): (() => void) | null {
+    return firebaseService.subscribeToPrompts(callback, onError, scope);
   }
 
   /**
@@ -236,36 +245,14 @@ export class PromptService {
    * 切换收藏状态
    */
   async toggleFavorite(id: string): Promise<Prompt> {
-    const prompt = await this.getPrompt(id);
+    const prompt = await this.getPrompt(id, 'admin');
     if (!prompt) {
       throw new Error(`Prompt ${id} not found`);
     }
 
     return this.updatePrompt(id, {
       favorite: !(prompt.favorite || false),
-    });
-  }
-
-  /**
-   * 增加使用次数
-   */
-  async incrementUsageCount(id: string): Promise<Prompt> {
-    const prompt = await this.getPrompt(id);
-    if (!prompt) {
-      throw new Error(`Prompt ${id} not found`);
-    }
-
-    const updates = {
-      usageCount: (prompt.usageCount || 0) + 1,
-      lastUsedAt: Date.now(),
-    };
-
-    await firebaseService.updatePromptDoc(id, updates);
-
-    return {
-      ...prompt,
-      ...updates,
-    };
+    }, prompt.updatedAt);
   }
 
   /**

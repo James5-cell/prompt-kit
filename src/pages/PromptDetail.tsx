@@ -6,7 +6,7 @@ import {
 } from '../utils/promptDisplay';
 import { getPromptCategoryMeta } from '../config/categoryMeta';
 import { resolveReturnTo } from '../utils/returnTo';
-import { useEffect, useRef, useState } from 'react';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate, useParams, Link } from 'react-router-dom';
 import { Icon as RiIcon } from '@iconify/react';
 import { ICON_SIZE } from '../config/iconSizes';
@@ -18,6 +18,8 @@ import LoginModal from '../components/LoginModal';
 import ReactMarkdown from 'react-markdown';
 import SEOHead from '../components/SEOHead';
 import './PromptDetail.css';
+
+const PromptMarkdown = memo(ReactMarkdown);
 
 /**
  * Public-facing prompt detail page.
@@ -37,24 +39,83 @@ export default function PromptDetail() {
   const [copied, setCopied] = useState(false);
   const [isLoginModalOpen, setIsLoginModalOpen] = useState(false);
   const [isMenuOpen, setIsMenuOpen] = useState(false);
+  const [showStickyTrial, setShowStickyTrial] = useState(false);
   const [isLongPromptExpanded, setIsLongPromptExpanded] = useState(false);
   const [isVariableGuideExpanded, setIsVariableGuideExpanded] = useState(false);
   const [isPreviewExpanded, setIsPreviewExpanded] = useState(false);
   const [variableValues, setVariableValues] = useState<Record<string, string>>({});
+  const [subscriptionKey, setSubscriptionKey] = useState(0);
   const moreButtonRef = useRef<HTMLButtonElement>(null);
+  const topbarRef = useRef<HTMLDivElement>(null);
+  const trialActionRef = useRef<HTMLAnchorElement>(null);
+  const mainContentRef = useRef<HTMLElement>(null);
 
   // Back destination: validated local list path from the navigating link,
   // falling back to the public catalog for direct loads.
   const returnTo = resolveReturnTo(location.state);
 
   useEffect(() => {
+    let isActive = true;
     setVariableValues({});
     setIsLongPromptExpanded(false);
     setIsVariableGuideExpanded(false);
-    if (id) {
-      loadPublishedPrompt(id);
+    setIsPreviewExpanded(false);
+    setIsMenuOpen(false);
+    setShowStickyTrial(false);
+    setPrompt(null);
+    setNotFound(false);
+    setLoadError(false);
+    setIsLoading(true);
+
+    if (!id) {
+      setNotFound(true);
+      setIsLoading(false);
+      return;
     }
-  }, [id]);
+
+    const unsubscribe = promptService.subscribeToPublishedPrompt(
+      id,
+      (nextPrompt: Prompt | null) => {
+        if (!isActive) return;
+        setPrompt(nextPrompt);
+        setNotFound(nextPrompt === null);
+        setLoadError(false);
+        setIsLoading(false);
+      },
+      (error: unknown) => {
+        if (!isActive) return;
+        console.error('Failed to subscribe to prompt:', error);
+        setPrompt(null);
+        setLoadError(true);
+        setIsLoading(false);
+      },
+    );
+
+    return () => {
+      isActive = false;
+      if (unsubscribe) unsubscribe();
+    };
+  }, [id, subscriptionKey]);
+
+  const loadedPromptId = prompt?.id;
+  useEffect(() => {
+    if (!loadedPromptId) return;
+    window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
+    mainContentRef.current?.focus({ preventScroll: true });
+  }, [loadedPromptId]);
+
+  const trialAvailable = prompt !== null && canTryPrompt(prompt);
+  useEffect(() => {
+    const action = trialActionRef.current;
+    const topbar = topbarRef.current;
+    if (!action || !topbar || !trialAvailable || typeof IntersectionObserver === 'undefined') return;
+
+    const observer = new IntersectionObserver(([entry]) => {
+      setShowStickyTrial(entry.boundingClientRect.bottom <= (entry.rootBounds?.top ?? topbar.offsetHeight));
+    }, { rootMargin: `-${topbar.offsetHeight}px 0px 0px` });
+    observer.observe(action);
+    return () => observer.disconnect();
+  }, [loadedPromptId, trialAvailable]);
 
   // Mobile "More" menu closes on Escape and hands focus back to its trigger.
   useEffect(() => {
@@ -68,25 +129,6 @@ export default function PromptDetail() {
     document.addEventListener('keydown', onKeyDown);
     return () => document.removeEventListener('keydown', onKeyDown);
   }, [isMenuOpen]);
-
-  async function loadPublishedPrompt(promptId: string) {
-    setIsLoading(true);
-    setNotFound(false);
-    setLoadError(false);
-    try {
-      const loaded = await promptService.getPublishedPrompt(promptId);
-      if (loaded) {
-        setPrompt(loaded);
-      } else {
-        setNotFound(true);
-      }
-    } catch (error) {
-      console.error('Failed to load prompt:', error);
-      setLoadError(true);
-    } finally {
-      setIsLoading(false);
-    }
-  }
 
   async function handleCopy() {
     if (!prompt) return;
@@ -113,13 +155,19 @@ export default function PromptDetail() {
     }
   }
 
+  const content = prompt?.content ?? '';
+  const promptVariables = useMemo(() => extractPromptVariableTokens(content), [content]);
+  const filledContent = useMemo(() => fillPromptVariables(content, variableValues), [content, variableValues]);
+  const summary = prompt?.summary ?? '';
+  const summaryParts = useMemo(() => splitPromptSummary(summary), [summary]);
+
   // ── Loading state ──────────────────────────────────────────
-  if (isLoading) {
+  if (isLoading || (prompt !== null && prompt.id !== id)) {
     return <div className="detail-loading" role="status">正在读取指令…</div>;
   }
 
   if (loadError) {
-    return <div className="detail-not-found" role="alert"><h2>读取失败</h2><p>请检查网络连接，然后重试。</p><button className="detail-not-found-link" onClick={() => id && loadPublishedPrompt(id)}>重新读取</button><Link to={returnTo} className="detail-not-found-link">返回指令库</Link></div>;
+    return <div className="detail-not-found" role="alert"><h2>读取失败</h2><p>请检查网络连接，然后重试。</p><button className="detail-not-found-link" onClick={() => setSubscriptionKey(key => key + 1)}>重新读取</button><Link to={returnTo} className="detail-not-found-link">返回指令库</Link></div>;
   }
 
   // ── Not found or not published ─────────────────────────────
@@ -140,21 +188,19 @@ export default function PromptDetail() {
 
   const usagePlan = getPromptUsagePlan(prompt);
   const categoryMeta = getPromptCategoryMeta(prompt.category);
-  const promptVariables = extractPromptVariableTokens(prompt.content);
-  const filledContent = fillPromptVariables(prompt.content, variableValues);
   const filledVariableCount = promptVariables.filter(variable => variableValues[variable.token]?.trim()).length;
   const hasAnyVariableValue = filledVariableCount > 0;
   const trialState = { returnTo, prefillText: variableValues['{{input}}'] || '', templateVariables: Object.fromEntries(Object.entries(variableValues).filter(([key, value]) => key !== '{{input}}' && value.trim())) };
   const isLongPrompt = prompt.content.length > 1800 || prompt.content.split('\n').length > 32;
-  const summaryParts = splitPromptSummary(prompt.summary ?? '');
 
   // ── Render published prompt ────────────────────────────────
   return (
     <div className="prompt-detail">
+      <p className="sr-only" role="status" aria-atomic="true">{copied ? '已複製指令。' : ''}</p>
       {copyError && <p role="alert" className="detail-copy-error">复制失败，请手动选择并复制指令内容。</p>}
       <SEOHead
         title={prompt.title}
-        description={prompt.summary || prompt.content.slice(0, 160)}
+        description={prompt.summary || '查看这条公开指令的使用方式、输入要求和示例。'}
         keywords={[prompt.title, categoryMeta.label, ...(prompt.tagNames ?? []), 'Prompt Kit', 'AI Prompt'].join(', ')}
         canonical={`https://www.205011.xyz/p/${prompt.id}`}
         ogType="article"
@@ -167,7 +213,7 @@ export default function PromptDetail() {
               '@id': `https://www.205011.xyz/p/${prompt.id}#article`,
               'url': `https://www.205011.xyz/p/${prompt.id}`,
               'headline': prompt.title,
-              'description': prompt.summary || prompt.content.slice(0, 160),
+              'description': prompt.summary || '查看这条公开指令的使用方式、输入要求和示例。',
               'inLanguage': prompt.language === 'english' ? 'en' : 'zh-Hant',
               'author': {
                 '@type': 'Person',
@@ -226,7 +272,7 @@ export default function PromptDetail() {
         }}
       />
       {/* ── Topbar ─────────────────────────────────────────── */}
-      <div className="detail-topbar">
+      <div className="detail-topbar" ref={topbarRef}>
         <Link to={returnTo} className="detail-back-btn" aria-label="返回指令库">
           <span className="back-icon">
             <RiIcon icon="ri:arrow-left-s-line" width={ICON_SIZE.sm} height={ICON_SIZE.sm} />
@@ -301,12 +347,13 @@ export default function PromptDetail() {
             </span>
           </button>
           
-          {(isAdmin || canTryPrompt(prompt)) && <div className="mobile-dropdown-wrapper">
+          {(isAdmin || canTryPrompt(prompt)) && <div className="mobile-dropdown-wrapper" onBlur={event => {
+            if (!event.currentTarget.contains(event.relatedTarget)) setIsMenuOpen(false);
+          }}>
             <button
               ref={moreButtonRef}
               className={`detail-action-btn detail-action-more ${isMenuOpen ? 'is-open' : ''}`}
               onClick={() => setIsMenuOpen(!isMenuOpen)}
-              aria-haspopup="true"
               aria-expanded={isMenuOpen}
               aria-controls="detail-mobile-actions-menu"
               aria-label={isMenuOpen ? '收起更多操作' : '更多操作'}
@@ -317,14 +364,8 @@ export default function PromptDetail() {
                 height={ICON_SIZE.sm}
               />
             </button>
-            {isMenuOpen && (
-              <>
-                <div className="mobile-dropdown-backdrop" onClick={() => setIsMenuOpen(false)} />
-                <div
-                  id="detail-mobile-actions-menu"
-                  className="mobile-dropdown-menu animate-in fade-in slide-in-from-top-2 duration-150"
-                  aria-label="更多操作"
-                >
+            {isMenuOpen && <div className="mobile-dropdown-backdrop" aria-hidden="true" onClick={() => setIsMenuOpen(false)} />}
+            <div id="detail-mobile-actions-menu" className="mobile-dropdown-menu" hidden={!isMenuOpen}>
                   {isAdmin && (
                     <Link
                       to={`/prompts/${prompt.id}`}
@@ -346,6 +387,7 @@ export default function PromptDetail() {
                         setIsMenuOpen(false);
                         if (!userEmail) {
                           e.preventDefault();
+                          moreButtonRef.current?.focus();
                           setIsLoginModalOpen(true);
                         }
                       }}
@@ -356,15 +398,18 @@ export default function PromptDetail() {
                       </span> 在线试用
                     </Link>
                   )}
-                </div>
-              </>
-            )}
+            </div>
           </div>}
         </div>
       </div>
 
       {/* ── Main content ───────────────────────────────────── */}
-      <main id="main-content" className="detail-container">
+      <main
+        id="main-content"
+        ref={mainContentRef}
+        tabIndex={-1}
+        className="detail-container"
+      >
         <article>
         {/* ── Header ─────────────────────────────────────── */}
         <div className="detail-header">
@@ -372,7 +417,7 @@ export default function PromptDetail() {
 
           {summaryParts.core && (
             <div className="detail-summary detail-summary-core">
-              <ReactMarkdown>{summaryParts.core}</ReactMarkdown>
+              <PromptMarkdown>{summaryParts.core}</PromptMarkdown>
             </div>
           )}
           {summaryParts.variableGuide && (
@@ -396,7 +441,7 @@ export default function PromptDetail() {
               </button>
               {isVariableGuideExpanded && (
                 <div id="detail-variable-guide-content" className="detail-variable-content">
-                  <ReactMarkdown>{summaryParts.variableGuide}</ReactMarkdown>
+                  <PromptMarkdown>{summaryParts.variableGuide}</PromptMarkdown>
                 </div>
               )}
             </div>
@@ -412,6 +457,7 @@ export default function PromptDetail() {
               </div>
               <div className="detail-primary-cta">
                 <Link
+                  ref={trialActionRef}
                   to={`/prompts/${prompt.id}/run`}
                   state={trialState}
                   className="detail-secondary-cta"
@@ -422,7 +468,7 @@ export default function PromptDetail() {
                     }
                   }}
                 >
-                  {hasAnyVariableValue ? '用已填内容试用' : '填写文本并试用'}
+                  {hasAnyVariableValue ? '用已填內容試用' : '填寫文字並試用'}
                 </Link>
               </div>
               {usagePlan.needsPreparation && (
@@ -573,13 +619,7 @@ export default function PromptDetail() {
               {isLongPromptExpanded ? '收起指令正文' : '展开完整指令正文'}
             </button>
           )}
-          <div className="detail-content-actions">
-            {canTryPrompt(prompt) && (
-              <Link to={`/prompts/${prompt.id}/run`} state={trialState} className="detail-secondary-cta">
-                {hasAnyVariableValue ? '用已填内容试用' : '填写文本并试用'}
-              </Link>
-            )}
-          </div>
+
         </div>
 
         {/* ── Sample Output ────────────────────────────────── */}
@@ -593,7 +633,7 @@ export default function PromptDetail() {
                 以下是一次示例回复
               </div>
               <div className="detail-sample-text">
-                <ReactMarkdown>{prompt.sampleOutput}</ReactMarkdown>
+                <PromptMarkdown>{prompt.sampleOutput}</PromptMarkdown>
               </div>
             </div>
           ) : (
@@ -617,7 +657,7 @@ export default function PromptDetail() {
         description="登录后即可试用这条指令。"
       />
       {canTryPrompt(prompt) && (
-        <div className="detail-sticky-actions" aria-label="指令快捷操作">
+        <div className="detail-sticky-actions" hidden={!showStickyTrial || isMenuOpen}>
           <Link
             to={`/prompts/${prompt.id}/run`}
             state={trialState}
@@ -629,7 +669,7 @@ export default function PromptDetail() {
               }
             }}
           >
-            {hasAnyVariableValue ? '用已填内容试用' : '填写文本并试用'}
+            {hasAnyVariableValue ? '用已填內容試用' : '填寫文字並試用'}
           </Link>
         </div>
       )}

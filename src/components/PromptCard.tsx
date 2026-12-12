@@ -5,7 +5,7 @@ import { Icon as RiIcon } from '@iconify/react';
 import type { Prompt } from '../types';
 import { canTryPrompt, USAGE_LABELS } from '../utils/promptUsage';
 import { getPromptSummary, getPromptUsagePlan } from '../utils/promptDisplay';
-import { isPublishedStatus } from '../services/promptService';
+import { isPublicPrompt } from '../utils/promptVisibility';
 
 interface PromptCardProps {
   prompt: Prompt;
@@ -24,11 +24,11 @@ export default function PromptCard({ prompt, isAdmin = false, returnTo, category
   const [copied, setCopied] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
-  const detailUrl = isAdmin && (!isPublishedStatus(prompt.status) || prompt.visibility === 'private') ? `/prompts/${prompt.id}` : `/p/${prompt.id}`;
+  const detailUrl = isAdmin && !isPublicPrompt(prompt) ? `/prompts/${prompt.id}` : `/p/${prompt.id}`;
   const linkState = returnTo ? { returnTo } : undefined;
   const usagePlan = getPromptUsagePlan(prompt);
   const mode = usagePlan.mode;
-  const canTry = canTryPrompt(prompt);
+  const canTry = isPublicPrompt(prompt) && canTryPrompt(prompt);
   const summary = getPromptSummary(prompt);
   const visibleTags = (prompt.tagNames ?? []).slice(0, 3);
   const hiddenTagCount = Math.max(0, (prompt.tagNames?.length ?? 0) - visibleTags.length);
@@ -74,7 +74,7 @@ export default function PromptCard({ prompt, isAdmin = false, returnTo, category
       {error && <p role="alert" className="mt-3 text-sm text-red-300">{error}</p>}
       <div className="prompt-summary-actions">
         <button onClick={copy} className="prompt-summary-copy"><Copy size={15} />{copied ? '已复制' : '复制完整指令'}</button>
-        {canTry ? <button onClick={() => onTest(prompt)} className="prompt-summary-trial"><Zap size={15} />{mode === 'text' ? '填写文本并试用' : '立即试用'}</button> : <Link to={`/p/${prompt.id}`} state={linkState} className="prompt-summary-trial">查看详情</Link>}
+        {canTry ? <button onClick={() => onTest(prompt)} className="prompt-summary-trial"><Zap size={15} />{mode === 'text' ? '填写文本并试用' : '立即试用'}</button> : <Link to={detailUrl} state={linkState} className="prompt-summary-trial">查看详情</Link>}
       </div>
     </article>
   );

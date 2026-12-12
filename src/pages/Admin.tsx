@@ -7,7 +7,14 @@ import { useNoIndex } from '../hooks/useNoIndex';
 import SEOHead from '../components/SEOHead';
 import { SUPPORTED_MODELS } from '../config/aiModels';
 import { exportAndDownload } from '../utils/export';
-import { importFromJSON, importFromCSV, readFileAsText } from '../utils/import';
+import {
+  parseCSVBackup,
+  parseJSONBackup,
+  readFileAsText,
+  type PromptImportError,
+  type PromptImportResult,
+} from '../utils/import';
+import { validatePromptForSave } from '../utils/promptValidation';
 import { promptService } from '../services/promptService';
 import './Admin.css';
 
@@ -20,11 +27,22 @@ const PROVIDERS = [
   { id: 'deepseek', name: 'DeepSeek' },
 ];
 
+interface StatusMessage {
+  type: 'success' | 'error';
+  text: string;
+  details?: string[];
+}
+
 function withTimeout<T>(promise: Promise<T>, timeoutMs: number, fallback: T): Promise<T> {
   return Promise.race([
     promise,
     new Promise<T>((resolve) => setTimeout(() => resolve(fallback), timeoutMs))
   ]);
+}
+
+function getErrorMessage(error: unknown): string {
+  if (error instanceof Error && error.message) return error.message;
+  return String(error || 'Unknown error');
 }
 
 export default function Admin() {
@@ -37,7 +55,7 @@ export default function Admin() {
   const [models, setModels] = useState<{ id: string; name: string }[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  const [statusMessage, setStatusMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const [statusMessage, setStatusMessage] = useState<StatusMessage | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   // Data Management states & refs
@@ -63,6 +81,7 @@ export default function Admin() {
         const res = await fetch('/api/admin/platform-config');
         if (res.ok) {
           const data = await res.json();
+          if (typeof data.error === 'string') throw new Error(data.error);
           if (data.defaultProvider) {
             setProvider(data.defaultProvider);
             const providerModels = await withTimeout(
@@ -155,10 +174,17 @@ export default function Admin() {
 
   const handleExportAll = async () => {
     try {
-      const allPrompts = await promptService.getAllPrompts();
+      const allPrompts = await promptService.getAllPrompts('admin');
       exportAndDownload(allPrompts, exportFormat);
-    } catch (err: any) {
-      alert(`Export failed: ${err.message || err}`);
+      setStatusMessage({
+        type: 'success',
+        text: `Exported ${allPrompts.length} prompt${allPrompts.length === 1 ? '' : 's'}.`,
+      });
+    } catch (err) {
+      setStatusMessage({
+        type: 'error',
+        text: `Export failed: ${getErrorMessage(err)}`,
+      });
     }
   };
 
@@ -170,39 +196,56 @@ export default function Admin() {
     setStatusMessage(null);
     try {
       const text = await readFileAsText(file);
-      let prompts: any[] = [];
-      if (file.name.endsWith('.json')) {
-        prompts = importFromJSON(text);
-      } else if (file.name.endsWith('.csv')) {
-        prompts = importFromCSV(text);
+      let result: PromptImportResult;
+      const extension = file.name.toLowerCase().split('.').pop();
+      if (extension === 'json') {
+        result = parseJSONBackup(text);
+      } else if (extension === 'csv') {
+        result = parseCSVBackup(text);
       } else {
         throw new Error('Unsupported file format. Please upload a .json or .csv file.');
       }
 
-      if (prompts.length === 0) {
+      if (result.totalRows === 0) {
         throw new Error('No prompts found in the imported file.');
       }
 
-      // Create each prompt
+      const failures: PromptImportError[] = [...result.errors];
       let successCount = 0;
-      for (const p of prompts) {
+
+      for (const record of result.records) {
+        const prompt = { ...record.prompt, visibility: record.prompt.visibility ?? 'private' as const };
+        const validationMessage = validatePromptForSave(prompt);
+        if (validationMessage) {
+          failures.push({ row: record.row, message: validationMessage });
+          continue;
+        }
+
         try {
-          await promptService.createPrompt(p);
+          await promptService.createPrompt(prompt);
           successCount++;
-        } catch (itemErr) {
-          console.error('Failed to import individual prompt:', p, itemErr);
+        } catch (itemError) {
+          failures.push({
+            row: record.row,
+            message: getErrorMessage(itemError),
+          });
         }
       }
 
+      const failedCount = result.totalRows - successCount;
       setStatusMessage({
-        type: 'success',
-        text: `Successfully imported ${successCount} out of ${prompts.length} prompts.`
+        type: failedCount === 0 ? 'success' : 'error',
+        text: failedCount === 0
+          ? `Imported ${successCount} prompt${successCount === 1 ? '' : 's'} as new copies.`
+          : `Imported ${successCount} of ${result.totalRows} rows. ${failedCount} row${failedCount === 1 ? '' : 's'} failed.`,
+        details: failures.length > 0
+          ? failures.map((failure) => `Row ${failure.row}: ${failure.message}`)
+          : undefined,
       });
-    } catch (err: any) {
-      console.error('Import failed:', err);
+    } catch (err) {
       setStatusMessage({
         type: 'error',
-        text: `Import failed: ${err.message || err}`
+        text: `Import failed: ${getErrorMessage(err)}`,
       });
     } finally {
       setImporting(false);
@@ -215,14 +258,43 @@ export default function Admin() {
     setResetting(true);
     setStatusMessage(null);
     try {
-      const prompts = await promptService.getAllPrompts();
-      await Promise.all(prompts.map((p) => promptService.deletePrompt(p.id)));
-      setStatusMessage({ type: 'success', text: 'Database reset successfully. All prompts deleted.' });
+      const prompts = await promptService.getAllPrompts('admin');
+      if (prompts.length === 0) {
+        setStatusMessage({ type: 'success', text: 'Database already contains no prompts.' });
+        setShowResetModal(false);
+        setConfirmText('');
+        return;
+      }
+
+      const results = await Promise.allSettled(
+        prompts.map((prompt) => promptService.deletePrompt(prompt.id)),
+      );
+      const deletedCount = results.filter((result) => result.status === 'fulfilled').length;
+      const failedCount = prompts.length - deletedCount;
+      const failureReasons = Array.from(new Set(
+        results
+          .filter((result): result is PromiseRejectedResult => result.status === 'rejected')
+          .map((result) => getErrorMessage(result.reason)),
+      ));
+
+      setStatusMessage({
+        type: failedCount === 0 ? 'success' : 'error',
+        text: failedCount === 0
+          ? `Database reset complete. Deleted ${deletedCount} prompt${deletedCount === 1 ? '' : 's'}.`
+          : deletedCount === 0
+            ? `Database reset failed. Deleted 0 of ${prompts.length} prompts; ${failedCount} failed.`
+            : `Database reset partially completed. Deleted ${deletedCount} of ${prompts.length} prompts; ${failedCount} failed.`,
+        details: failureReasons.length > 0 ? failureReasons : undefined,
+      });
       setShowResetModal(false);
       setConfirmText('');
-    } catch (err: any) {
-      console.error('Reset database failed:', err);
-      setStatusMessage({ type: 'error', text: `Reset failed: ${err.message || err}` });
+    } catch (err) {
+      setStatusMessage({
+        type: 'error',
+        text: `Reset failed before any prompts were deleted: ${getErrorMessage(err)}`,
+      });
+      setShowResetModal(false);
+      setConfirmText('');
     } finally {
       setResetting(false);
     }
@@ -272,7 +344,14 @@ export default function Admin() {
       
       {statusMessage && (
         <div className={`status-message ${statusMessage.type}`}>
-          {statusMessage.type === 'success' ? '✅' : '❌'} {statusMessage.text}
+          <div>{statusMessage.type === 'success' ? '✅' : '❌'} {statusMessage.text}</div>
+          {statusMessage.details && statusMessage.details.length > 0 && (
+            <ul style={{ margin: '8px 0 0', paddingLeft: '20px' }}>
+              {statusMessage.details.map((detail, index) => (
+                <li key={`${detail}-${index}`}>{detail}</li>
+              ))}
+            </ul>
+          )}
         </div>
       )}
 
@@ -337,7 +416,8 @@ export default function Admin() {
       <section className="admin-section">
         <h2>Data Management</h2>
         <p className="admin-description">
-          Import and export backups of the prompt library. Backups include all templates, metadata tags, categories, and summary records.
+          Import and export the full prompt library. JSON backups are versioned and retain every Prompt schema field.
+          CSV exports keep the historical columns first and append the remaining schema fields.
         </p>
 
         <div className="admin-data-actions">
@@ -351,8 +431,8 @@ export default function Admin() {
                 onChange={(e) => setExportFormat(e.target.value as 'json' | 'csv' | 'markdown')}
                 className="admin-select"
               >
-                <option value="json">JSON Backup</option>
-                <option value="csv">CSV Sheet</option>
+                <option value="json">JSON Backup (v1)</option>
+                <option value="csv">CSV Sheet (full schema)</option>
                 <option value="markdown">Markdown Document</option>
               </select>
               <button
@@ -387,7 +467,8 @@ export default function Admin() {
               </button>
             </div>
             <p className="field-hint">
-              Select a JSON or CSV format backup file to import. Duplicate records will be added as new items.
+              Every imported row is saved as a new copy with a new ID and timestamps. Existing prompts are never overwritten.
+              Published rows must pass publication validation; invalid rows are reported without changing their declared status.
             </p>
           </div>
         </div>

@@ -1,7 +1,6 @@
 import type { ReactNode } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { LogIn, LogOut, Plus } from 'lucide-react';
-import { AnimatePresence, motion } from 'framer-motion';
 import { useAuth } from '../auth/AuthContext';
 import { ICON_SIZE } from '../config/iconSizes';
 import './Layout.css';
@@ -52,13 +51,7 @@ export default function Layout({ children }: LayoutProps) {
                   className={`top-nav-item${isActive ? ' is-active' : ''}`}
                   aria-current={isActive ? 'page' : undefined}
                 >
-                  {isActive && (
-                    <motion.span
-                      layoutId="top-nav-active"
-                      className="top-nav-active-bg"
-                      transition={{ type: 'spring', stiffness: 420, damping: 34 }}
-                    />
-                  )}
+                  {isActive && <span aria-hidden="true" className="top-nav-active-bg" />}
                   <span>{item.label}</span>
                 </Link>
               );
@@ -103,18 +96,9 @@ export default function Layout({ children }: LayoutProps) {
       </header>
 
       <main id="main-content" className="main-content">
-        <AnimatePresence mode="wait">
-          <motion.div
-            key={location.pathname}
-            className="main-content-inner"
-            initial={{ opacity: 0, y: 6 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -6 }}
-            transition={{ duration: 0.18, ease: 'easeInOut' }}
-          >
-            {children}
-          </motion.div>
-        </AnimatePresence>
+        <div key={location.pathname} className="main-content-inner">
+          {children}
+        </div>
       </main>
 
       <footer className="border-t border-zinc-800/70 px-4 py-6 text-center text-xs text-zinc-400">

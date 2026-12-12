@@ -7,14 +7,14 @@ export type ChatMessageItem = {
 
 export type ExecuteChatOptions = {
   signal?: AbortSignal;
-  promptId?: string;
-  systemPrompt?: string;
+  idToken: string;
+  promptId: string;
   templateVariables?: Record<string, string>;
   messages: ChatMessageItem[];
-  provider?: string;
-  model?: string;
-  apiKey?: string;
-};
+} & (
+  | { mode: 'trial'; requestId: string; trialId?: string; onTrialId: (id: string) => void }
+  | { mode: 'byok'; provider: string; model: string; apiKey: string }
+);
 
 export type PromptRunResult = {
   text: string;
@@ -30,24 +30,14 @@ export async function parseSSEResponse(
   fallbackModel: string,
   onChunk?: (text: string) => void
 ): Promise<PromptRunResult> {
-  if (!res.ok) {
-    const contentType = res.headers.get('content-type');
-    if (contentType && contentType.includes('application/json')) {
-      const data = await res.json();
-      throw new Error(data.error || data.message || `HTTP ${res.status}`);
-    } else {
-      const errorText = await res.text();
-      if (errorText.includes('504') || errorText.includes('Gateway Timeout')) {
-        throw new Error('Vercel Gateway Timeout (504): The AI model took too long to respond. Please try again.');
-      }
-      throw new Error(`Server returned error (${res.status}): ${errorText.substring(0, 100)}`);
+  const contentType = res.headers.get('content-type') ?? '';
+  if (!res.ok || !contentType.includes('text/event-stream')) {
+    if (contentType.includes('application/json')) {
+      const data = await res.json().catch(() => null);
+      if (typeof data?.error === 'string') throw new Error(data.error);
     }
-  }
-
-  const contentType = res.headers.get('content-type');
-  if (!contentType || !contentType.includes('text/event-stream')) {
-    const data = await res.json();
-    return data;
+    if (res.status === 504) throw new Error('模型响应超时，请稍后重试。');
+    throw new Error('试用服务未返回有效结果，请稍后重试。');
   }
 
   const reader = res.body?.getReader();
@@ -111,17 +101,20 @@ export async function executeChatStream(
     signal: input.signal,
     headers: {
       'Content-Type': 'application/json',
+      Authorization: `Bearer ${input.idToken}`,
     },
     body: JSON.stringify({
       promptId: input.promptId,
-      systemPrompt: input.systemPrompt,
       templateVariables: input.templateVariables,
       messages: input.messages,
-      provider: input.provider,
-      model: input.model,
-      apiKey: input.apiKey,
+      mode: input.mode,
+      ...(input.mode === 'trial'
+        ? { requestId: input.requestId, trialId: input.trialId }
+        : { provider: input.provider, model: input.model, apiKey: input.apiKey }),
     }),
   });
 
-  return parseSSEResponse(res, input.provider || '', input.model || '', onChunk);
+  const trialId = res.headers.get('X-Prompt-Kit-Trial-Id');
+  if (input.mode === 'trial' && trialId) input.onTrialId(trialId);
+  return parseSSEResponse(res, input.mode === 'byok' ? input.provider : '', input.mode === 'byok' ? input.model : '', onChunk);
 }

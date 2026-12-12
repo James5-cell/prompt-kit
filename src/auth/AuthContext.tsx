@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useMemo, useState } from 'react';
 import type { User } from 'firebase/auth';
-import { getIdTokenResult, onAuthStateChanged } from 'firebase/auth';
+import { getIdTokenResult, onIdTokenChanged } from 'firebase/auth';
 import { getFirebaseAuth, signInWithGoogle, signOutFirebase } from '../storage/firebase';
 
 type AuthState = {
@@ -16,39 +16,35 @@ type AuthState = {
 const AuthContext = createContext<AuthState | null>(null);
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
-  const [isAuthReady, setIsAuthReady] = useState(false);
-  const [user, setUser] = useState<User | null>(null);
-  const [isAdmin, setIsAdmin] = useState(false);
-
-  async function computeAdmin(nextUser: User | null) {
-    if (!nextUser) {
-      setIsAdmin(false);
-      return;
-    }
-    try {
-      const tokenResult = await getIdTokenResult(nextUser, false);
-      setIsAdmin(tokenResult?.claims?.admin === true);
-    } catch {
-      setIsAdmin(false);
-    }
-  }
+  const [{ isAuthReady, user, isAdmin }, setIdentity] = useState({
+    isAuthReady: false,
+    user: null as User | null,
+    isAdmin: false,
+  });
 
   useEffect(() => {
     const auth = getFirebaseAuth();
     if (!auth) {
-      setIsAuthReady(true);
-      setUser(null);
-      setIsAdmin(false);
+      setIdentity({ isAuthReady: true, user: null, isAdmin: false });
       return;
     }
 
-    const unsubscribe = onAuthStateChanged(auth, async (nextUser) => {
-      setUser(nextUser);
-      await computeAdmin(nextUser);
-      setIsAuthReady(true);
+    let revision = 0;
+    const unsubscribe = onIdTokenChanged(auth, async nextUser => {
+      const current = ++revision;
+      if (!nextUser) {
+        setIdentity({ isAuthReady: true, user: null, isAdmin: false });
+        return;
+      }
+      setIdentity(previous => previous.user?.uid === nextUser.uid
+        ? previous
+        : { isAuthReady: false, user: nextUser, isAdmin: false });
+      const claims = await getIdTokenResult(nextUser, false).catch(() => null);
+      if (current !== revision) return;
+      setIdentity({ isAuthReady: true, user: nextUser, isAdmin: claims?.claims.admin === true });
     });
 
-    return () => unsubscribe();
+    return () => { revision++; unsubscribe(); };
   }, []);
 
   const value = useMemo<AuthState>(() => {
@@ -59,16 +55,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       isAdmin,
       loginWithGoogle: async () => {
         await signInWithGoogle();
-        // onAuthStateChanged will update user/admin status
+        // onIdTokenChanged will update user/admin status
       },
       logout: async () => {
         await signOutFirebase();
-        // onAuthStateChanged will update state
+        // onIdTokenChanged will update state
       },
       refreshClaims: async () => {
         if (!user) return;
         await user.getIdToken(true);
-        await computeAdmin(user);
       },
     };
   }, [isAuthReady, user, isAdmin]);

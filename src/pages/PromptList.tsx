@@ -2,6 +2,7 @@ import { promptSearchScore } from '../utils/promptSearch';
 import { canTryPrompt, getUsageMode, USAGE_LABELS } from '../utils/promptUsage';
 import { getPromptSummary } from '../utils/promptDisplay';
 import { buildReturnTo } from '../utils/returnTo';
+import { isPublicPrompt } from '../utils/promptVisibility';
 import {
   getPromptCategoryMeta,
   isSamePromptCategory,
@@ -24,7 +25,7 @@ import {
   SlidersHorizontal,
 } from 'lucide-react';
 import { type Prompt, type Tag, type PromptStatus } from '../types';
-import { promptService, isPublishedStatus } from '../services/promptService';
+import { promptService } from '../services/promptService';
 import { tagService } from '../services/tagService';
 import { useAuth } from '../auth/AuthContext';
 import LoginModal from '../components/LoginModal';
@@ -38,27 +39,41 @@ export default function PromptList() {
   const navigate = useNavigate();
   const location = useLocation();
   // Preserve q / category / tags / usage so detail-page "back" restores filters.
-  const returnTo = buildReturnTo(location.pathname, location.search);
+  const returnTo = useMemo(
+    () => buildReturnTo(location.pathname, location.search),
+    [location.pathname, location.search],
+  );
   const [pendingTrialId, setPendingTrialId] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
-  const { isAdmin, userEmail } = useAuth();
+  const [subscriptionAttempt, setSubscriptionAttempt] = useState(0);
+  const { isAdmin, user, userEmail } = useAuth();
+  const currentUserUid = user?.uid ?? null;
+  const adminSubscriptionUid = isAdmin ? currentUserUid : null;
 
   const [prompts, setPrompts]               = useState<Prompt[]>([]);
+  const [adminDataUid, setAdminDataUid]     = useState<string | null>(null);
   const [allTags, setAllTags]               = useState<Tag[]>([]);       // for color metadata only
   const [selectedAdminStatus, setSelectedAdminStatus] = useState<PromptStatus | 'all'>('all');
   const [searchParams, setSearchParams]     = useSearchParams();
   const searchQuery = searchParams.get('q') || '';
   const selectedUsage = searchParams.get('usage') || 'all';
+  const updateSearchParams = (mutate: (next: URLSearchParams) => void) => {
+    setSearchParams(current => {
+      const next = new URLSearchParams(current);
+      mutate(next);
+      return next;
+    }, { replace: true, preventScrollReset: true });
+  };
   const setSearchQuery = (query: string) => {
-    const next = new URLSearchParams(searchParams);
-    if (query) next.set('q', query); else next.delete('q');
-    setSearchParams(next, { replace: true });
+    updateSearchParams(next => {
+      if (query) next.set('q', query); else next.delete('q');
+    });
   };
   const setSelectedUsage = (mode: string) => {
-    const next = new URLSearchParams(searchParams);
-    if (mode === 'all') next.delete('usage'); else next.set('usage', mode);
-    setSearchParams(next, { replace: true });
+    updateSearchParams(next => {
+      if (mode === 'all') next.delete('usage'); else next.set('usage', mode);
+    });
   };
 
   const selectedCategory = searchParams.get('category');
@@ -68,18 +83,18 @@ export default function PromptList() {
   }, [searchParams]);
 
   const updateFilters = (newCat: string | null, newTags: string[]) => {
-    const next = new URLSearchParams(searchParams);
-    if (newCat) {
-      next.set('category', newCat);
-    } else {
-      next.delete('category');
-    }
-    if (newTags.length > 0) {
-      next.set('tags', newTags.join(','));
-    } else {
-      next.delete('tags');
-    }
-    setSearchParams(next, { replace: true });
+    updateSearchParams(next => {
+      if (newCat) {
+        next.set('category', newCat);
+      } else {
+        next.delete('category');
+      }
+      if (newTags.length > 0) {
+        next.set('tags', newTags.join(','));
+      } else {
+        next.delete('tags');
+      }
+    });
   };
 
   const toggleTagName = (tagName: string) => {
@@ -112,28 +127,53 @@ export default function PromptList() {
 
   // ── Real-time subscriptions ───────────────────────────────
   useEffect(() => {
+    let isActive = true;
+    const subscriptionUid = adminSubscriptionUid;
+    setPrompts([]);
+    setAdminDataUid(null);
+    setIsLoading(true);
+    setLoadError('');
+
     const unsubscribe = promptService.subscribeToPrompts((updated) => {
-      console.log(`[Update] Received ${updated.length} prompts`);
+      if (!isActive) return;
       setPrompts(updated);
+      setAdminDataUid(isAdmin ? subscriptionUid : null);
       setIsLoading(false);
       setLoadError('');
-    }, () => { setIsLoading(false); setLoadError('实时连接不可用，当前可能显示缓存内容。请刷新重试。'); });
+    }, () => {
+      if (!isActive) return;
+      setAdminDataUid(isAdmin ? subscriptionUid : null);
+      setIsLoading(false);
+      setLoadError('無法連線到指令庫，請檢查網路後重新載入。');
+    }, isAdmin ? 'admin' : 'public');
+
+    return () => {
+      isActive = false;
+      if (unsubscribe) unsubscribe();
+    };
+  }, [isAdmin, adminSubscriptionUid, subscriptionAttempt]);
+
+  useEffect(() => {
     const unsubscribeTags = tagService.subscribeToTags((tags) => {
       setAllTags(tags.filter(t => t.isActive));
     });
     return () => {
-      if (unsubscribe) unsubscribe();
       if (unsubscribeTags) unsubscribeTags();
     };
   }, []);
 
+  const isAdminScopePending = isAdmin && (
+    !currentUserUid || adminDataUid !== currentUserUid
+  );
+  const availablePrompts = isAdminScopePending ? [] : prompts;
+
   // ── Filtered prompts (derived via useMemo — always up-to-date) ─
   const filteredPrompts = useMemo(() => {
-    let result = [...(prompts ?? [])];
+    let result = [...availablePrompts];
 
     // Visibility: non-admins only see published prompts
     if (!isAdmin) {
-      result = result.filter(p => !p.isDeleted && isPublishedStatus(p.status) && p.visibility !== 'private');
+      result = result.filter(isPublicPrompt);
     } else if (selectedAdminStatus !== 'all') {
       if (selectedAdminStatus === 'draft') {
         result = result.filter(p => !p.status || p.status === 'draft');
@@ -151,8 +191,6 @@ export default function PromptList() {
       result = result.filter(p => isSamePromptCategory(p.category, selectedCategory));
     }
 
-    result = result.filter(p => promptSearchScore(p, searchQuery) > 0);
-
     // Tag filter — OR logic, case-insensitive
     if (activeTagNames.length > 0) {
       result = result.filter(p => {
@@ -167,19 +205,20 @@ export default function PromptList() {
       });
     }
 
-    // Sort: favourites first → newest first
-    result.sort((a, b) => {
-      if (searchQuery.trim()) {
-        const relevance = promptSearchScore(b, searchQuery) - promptSearchScore(a, searchQuery);
-        if (relevance) return relevance;
-      }
-      if (a.favorite && !b.favorite) return -1;
-      if (!a.favorite && b.favorite) return 1;
-      return b.createdAt - a.createdAt;
+    // Score each remaining record once, then reuse it for filtering and sorting.
+    const scoredResults = result
+      .map(prompt => ({ prompt, score: promptSearchScore(prompt, searchQuery) }))
+      .filter(({ score }) => score > 0);
+
+    scoredResults.sort((a, b) => {
+      if (searchQuery.trim() && a.score !== b.score) return b.score - a.score;
+      if (a.prompt.favorite && !b.prompt.favorite) return -1;
+      if (!a.prompt.favorite && b.prompt.favorite) return 1;
+      return b.prompt.createdAt - a.prompt.createdAt;
     });
 
-    return result;
-  }, [prompts, searchQuery, activeTagNames, selectedCategory, selectedAdminStatus, selectedUsage, isAdmin, allTags]);
+    return scoredResults.map(({ prompt }) => prompt);
+  }, [availablePrompts, searchQuery, activeTagNames, selectedCategory, selectedAdminStatus, selectedUsage, isAdmin, allTags]);
 
   // ── Actions ────────────────────────────────────────────────
   async function deletePrompt(id: string) {
@@ -209,12 +248,12 @@ export default function PromptList() {
 
   // ── Derived / computed values ──────────────────────────────
   const uniqueCategories = Array.from(
-    new Set(prompts.filter(p => isAdmin || (!p.isDeleted && isPublishedStatus(p.status) && p.visibility !== 'private')).map(p => p.category).filter(Boolean))
+    new Set(availablePrompts.filter(p => isAdmin || isPublicPrompt(p)).map(p => p.category).filter(Boolean))
   ) as string[];
 
   // Prompts eligible for tag aggregation (respects category + status filter)
-  const promptsForTags = prompts.filter(p => {
-    if (!isAdmin && (p.isDeleted || !isPublishedStatus(p.status) || p.visibility === 'private')) return false;
+  const promptsForTags = availablePrompts.filter(p => {
+    if (!isAdmin && !isPublicPrompt(p)) return false;
     if (isAdmin && selectedAdminStatus !== 'all') {
       if (selectedAdminStatus === 'draft'     && p.status && p.status !== 'draft')   return false;
       if (selectedAdminStatus === 'published' && p.status !== 'published' && p.status !== 'active') return false;
@@ -271,18 +310,14 @@ export default function PromptList() {
   const filtersExpanded = !isMobileViewport || filtersOpen;
 
   // Clears every URL-backed condition (q / category / tags / usage).
-  const clearFilters = () => setSearchParams(new URLSearchParams(), { replace: true });
+  const clearFilters = () => setSearchParams(new URLSearchParams(), { replace: true, preventScrollReset: true });
 
   const removeSearch = () => setSearchQuery('');
   const removeCategory = () => {
-    const next = new URLSearchParams(searchParams);
-    next.delete('category');
-    setSearchParams(next, { replace: true });
+    updateSearchParams(next => next.delete('category'));
   };
   const removeUsage = () => {
-    const next = new URLSearchParams(searchParams);
-    next.delete('usage');
-    setSearchParams(next, { replace: true });
+    updateSearchParams(next => next.delete('usage'));
   };
   const removeTag = (tagName: string) => {
     updateFilters(selectedCategory, activeTagNames.filter(name => name !== tagName));
@@ -351,6 +386,7 @@ export default function PromptList() {
           <div className="search-input-wrapper">
             <Search size={16} className="search-icon" />
             <input
+              id="library-search"
               type="text"
               aria-label="搜索指令"
               placeholder="搜索名称、标签或用途…"
@@ -373,8 +409,8 @@ export default function PromptList() {
             </select>
           ) : null}
         </div>
-        <span className="library-result-count" aria-live="polite">
-          {isLoading ? '正在读取…' : `${filteredPrompts.length} 条指令`}
+        <span className="library-result-count" role="status" aria-atomic="true">
+          {isLoading || isAdminScopePending ? '正在載入…' : loadError ? '' : `${filteredPrompts.length} 條指令`}
         </span>
       </div>
 
@@ -543,14 +579,21 @@ export default function PromptList() {
         </div>
       )}
 
-      {loadError && <p role="alert" className="mb-4 rounded-lg border border-amber-700 p-3 text-amber-200">{loadError}</p>}
-      {isLoading && <p role="status" className="p-4 text-zinc-400">正在读取指令库…</p>}
+      {loadError && (
+        <div className="library-load-error mb-4 rounded-lg border border-amber-700 p-3 text-amber-200">
+          <p role="alert">{loadError}</p>
+          <button type="button" className="btn-secondary library-retry" onClick={() => {
+            document.getElementById('library-search')?.focus({ preventScroll: true });
+            setSubscriptionAttempt(attempt => attempt + 1);
+          }}>重新載入</button>
+        </div>
+      )}
       {/* ── Row 4: Grid of Collapsible Cards ───────────────────── */}
       <div className="prompts-grid" key={selectedCategory ?? 'all'}>
-        {isLoading ? null : filteredPrompts.length > 0 ? (
+        {loadError || isLoading || isAdminScopePending ? null : filteredPrompts.length > 0 ? (
           filteredPrompts.map(prompt => {
             const categoryMeta = getPromptCategoryMeta(prompt.category);
-            const showEditor = isAdmin && (!isPublishedStatus(prompt.status) || prompt.visibility === 'private');
+            const showEditor = isAdmin && !isPublicPrompt(prompt);
             const detailsPath = showEditor ? `/prompts/${prompt.id}` : `/p/${prompt.id}`;
 
             return (
@@ -711,7 +754,7 @@ export default function PromptList() {
                   清除全部筛选
                 </button>
               </div>
-            ) : !isAdmin && prompts.length > 0 ? (
+            ) : !isAdmin && availablePrompts.length > 0 ? (
               <div><p>暂时还没有公开可用的指令。</p></div>
             ) : (
               <div>

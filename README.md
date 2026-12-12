@@ -1,221 +1,110 @@
 # Prompt Kit
 
-专业的 Prompt 知识库和工作流工具
+Prompt Kit is a React and Vite prompt knowledge base with Firebase Firestore storage and same-origin Vercel functions for model execution.
 
-## 🌐 Live Demo
+## Runtime targets
 
-- **Firebase Hosting**: https://prompt-kit-7a67e.web.app
-- **GitHub Repository**: https://github.com/James5-cell/prompt-kit
+| Target | Role |
+| --- | --- |
+| `https://www.205011.xyz` on Vercel | Canonical production SPA and same-origin `/api/*` functions |
+| Firebase Hosting | Static fallback and demo build only, served with `X-Robots-Tag: noindex` |
 
-> **Note**: See [DEPLOYMENT.md](./DEPLOYMENT.md) for deployment instructions.
+Firebase Hosting does not host the model APIs. API paths on the static demo resolve to a controlled JSON response that directs clients to the canonical Vercel deployment. DNS and domain attachment are managed outside this repository.
 
-## 功能特性
+## Local development
 
-### ✅ 已实现的核心功能
-
-1. **Prompt 管理**
-   - 创建、编辑、删除 Prompt
-   - 结构化字段管理（角色、目标、输入槽位、输出格式、约束、示例）
-   - 标签与分类管理
-   - 版本管理与变更日志
-
-2. **收藏与导入**
-   - 从剪贴板快速粘贴并自动解析结构化字段
-   - 批量导入（JSON/CSV 格式）
-   - 一键导出（JSON/CSV/Markdown）
-
-3. **搜索与过滤**
-   - 全文搜索
-   - 标签过滤
-   - 评分过滤
-   - 可见性过滤
-
-4. **运行与复用**
-   - Prompt 运行界面
-   - 变量填充
-   - 多模型选择（模拟）
-   - 运行记录保存
-
-5. **看板与统计**
-   - 总 Prompt 数、收藏数、运行次数统计
-   - 最常用 Prompt 展示
-   - 最高评分 Prompt 展示
-
-6. **数据存储**
-   - IndexedDB 本地存储
-   - 数据持久化
-   - 导入导出功能
-
-## 技术栈
-
-- **前端框架**: React 19 + TypeScript
-- **构建工具**: Vite
-- **路由**: React Router
-- **数据存储**: IndexedDB (原生 API)
-- **样式**: CSS3
-
-## 快速开始
-
-### 安装依赖
+Use Node.js 20.19 or newer.
 
 ```bash
 npm install
-```
-
-### 开发模式
-
-```bash
 npm run dev
 ```
 
-访问 http://localhost:5173
+The Vite development server provides local middleware for the supported API handlers. Local browser data can use IndexedDB, while Firebase-backed data uses the existing Firestore configuration.
 
-### 构建生产版本
+## Build modes
+
+| Command | Behavior |
+| --- | --- |
+| `npm run build` | Normal build. Strict SEO fetching is enabled automatically when `VERCEL_ENV=production` |
+| `npm run build:production` | Explicit strict build for local preflight |
+| `npm run build:offline` | Clears Firebase build credentials, uses an empty public snapshot, and requires no network data access |
+| `npm run build:firebase-static` | Adds the controlled JSON response used by Firebase API-path rewrites |
+| `npm run seo:snapshot` | Fetches one metadata-only snapshot for sitemap and prerender output |
+| `npm run generate:sitemap` | Creates a snapshot and writes `public/sitemap.xml` |
+| `npm run prerender` | Rebuilds static route output from the existing snapshot and `dist/index.html` |
+
+Strict production builds fail when Firebase credentials are missing or the prompt query fails. Offline builds are intended for pull requests and local checks. A valid snapshot with zero public prompts produces a static sitemap and zero `/p/:id` prerendered detail pages.
+
+The sitemap and prerender scripts read the same snapshot at `node_modules/.cache/prompt-kit/seo-prompts.json`. Override the location with `SEO_SNAPSHOT_PATH` when running isolated checks.
+
+## Checks
 
 ```bash
-npm run build
+npm run typecheck
+npm run typecheck:api
+npm run lint
+npm run test:build
+npm run build:offline
 ```
 
-### 预览生产版本
+`typecheck:api` is independent of the browser TypeScript project. It checks the current Vercel Web Fetch handlers and the Node-style platform configuration handler.
+
+The GitHub Actions workflow runs these checks on pull requests and pushes to `main`. It does not use deployment credentials and does not deploy.
+
+## Public prompt contract
+
+A prompt is eligible for the sitemap and prerendered detail page only when all three fields are explicit.
+
+| Field | Required value |
+| --- | --- |
+| `status` | `published` or `active` |
+| `visibility` | `public` |
+| `isDeleted` | `false` |
+
+Legacy records with missing fields are not treated as public by the build scripts. The migration below fills only missing fields on records that the current application already treats as public. It does not change explicit values.
+
+## Legacy metadata migration
+
+The migration is dry-run by default and is never run by CI or a build.
 
 ```bash
-npm run preview
+npm run migrate:prompts:public-fields
 ```
 
-## 项目结构
+Review the proposed updates and take a Firestore backup before applying them. The apply command requires a separate reviewed-publication confirmation flag.
 
-```
-prompt-kit/
-├── src/
-│   ├── types/           # TypeScript 类型定义
-│   ├── storage/         # 数据存储层（IndexedDB）
-│   ├── services/        # 业务逻辑服务层
-│   ├── utils/           # 工具函数
-│   ├── components/      # React 组件
-│   ├── pages/           # 页面组件
-│   ├── App.tsx          # 主应用组件
-│   └── main.tsx         # 入口文件
-├── public/              # 静态资源
-└── package.json         # 项目配置
+The dry run writes the exact review artifact to `node_modules/.cache/prompt-kit/public-prompt-migration-plan.json`, including the target project ID. Use `npm run migrate:prompts:public-fields -- --plan <path>` to choose another path.
+
+```bash
+npm run migrate:prompts:public-fields:apply
 ```
 
-## 核心功能说明
+For an eligible legacy record, the migration sets a missing `visibility` to `public`, a missing `status` to `active`, and a missing `isDeleted` to `false`. Explicit `draft`, `private`, `team`, archived, or deleted values are left untouched.
 
-### Prompt 数据结构
+Apply reads that exact reviewed file and does not query for a new plan. Each write uses the document `updateTime` recorded in the reviewed plan as a Firestore precondition. A concurrent edit aborts the atomic batch, so the plan must be generated and reviewed again.
 
-每个 Prompt 包含以下核心字段：
+## SEO build behavior
 
-- **基本信息**: 标题、描述、语言、来源
-- **结构化模板**: 角色、目标、输入槽位、输出格式、风格、约束、示例
-- **运行配置**: 目标模型、参数预设、上下文拼接策略
-- **组织属性**: 标签、分类、项目归属、优先级、场景
-- **质量与评估**: 评分、使用次数、成功率、评审记录
-- **版本与协作**: 版本号、变更说明、审批状态、可见范围
+The build snapshot contains public title, summary, category, language, tags, update time, and visibility fields. Prompt content is not copied into the snapshot, JSON-LD, sitemap, or prerendered fallback body.
 
-### 输入槽位（占位符）
+Public prompt detail pages use the stored summary for their description. If a summary is absent, the build creates a metadata-only description from the title, category, and tags. Public metadata refreshes on the next production build. The interactive app continues to enforce current Firestore visibility at runtime.
 
-支持多种类型的输入槽位：
-- 文本 (text)
-- 多行文本 (multiline)
-- 数字 (number)
-- 布尔值 (boolean)
-- 选择 (select)
+The root page remains public and indexable. `/dashboard` and `/settings` receive both prerendered `noindex, nofollow` metadata and response-header protection. Other internal workspaces are also excluded from the sitemap.
 
-每个槽位可以配置：
-- 名称
-- 类型
-- 默认值
-- 验证规则
-- 提示信息
-- 是否必填
+Vercel serves hashed files under `/assets/` with a one-year immutable cache. HTML, `robots.txt`, `sitemap.xml`, and unhashed public files use short cache lifetimes. Firebase Hosting applies the same short-cache approach for its static demo.
 
-### 导入导出格式
+## Deployment
 
-- **JSON**: 完整数据结构，包含所有字段
-- **CSV**: 常用字段的表格格式
-- **Markdown**: 文档化格式，便于阅读和分享
+See [DEPLOYMENT.md](./DEPLOYMENT.md) for the production sequence. Vercel is the canonical runtime. Firestore rules and indexes are deployed explicitly, and Firebase Hosting remains a static fallback or demo target.
 
-## 使用指南
+## Project layout
 
-### 创建 Prompt
-
-1. 点击侧边栏的"新建 Prompt"按钮
-2. 填写基本信息（标题、描述等）
-3. 填写结构化模板字段
-4. 添加输入槽位（如果需要）
-5. 设置组织属性（标签、分类等）
-6. 点击"保存"
-
-### 快速粘贴解析
-
-1. 在编辑页面，粘贴 Prompt 文本到"快速粘贴解析"区域
-2. 点击"解析并创建"按钮
-3. 系统会自动提取结构化字段
-
-### 运行 Prompt
-
-1. 在 Prompt 列表页面，点击"运行"按钮
-2. 填写输入参数
-3. 选择模型
-4. 点击"运行"按钮
-5. 查看运行结果
-
-### 导入导出
-
-**导出**:
-1. 在 Prompt 列表页面，点击"导出"按钮
-2. 选择导出格式（JSON/CSV/Markdown）
-3. 文件会自动下载
-
-**导入**:
-1. 在 Prompt 列表页面，点击"导入"按钮
-2. 选择 JSON 或 CSV 文件
-3. 系统会自动导入并保存
-
-## 待实现功能（路线图）
-
-### P0 优先级
-- ✅ 收藏/编辑/结构化字段
-- ✅ 搜索与标签
-- ✅ 运行与记录
-- ✅ 导入导出
-- ✅ 权限与空间（基础）
-- ✅ 版本化与日志
-
-### P1 优先级
-- ⏳ 浏览器扩展与一键收藏
-- ⏳ A/B 测试完整实现
-- ⏳ 批量执行
-- ⏳ 统计看板增强
-- ⏳ 评审机制
-
-### P2 优先级
-- ⏳ 语义搜索与推荐
-- ⏳ 自动评估
-- ⏳ 社区发布与投票
-- ⏳ 第三方同步（Git/云端）
-- ⏳ 自动备份
-
-## 注意事项
-
-1. **数据存储**: 当前版本使用浏览器 IndexedDB 进行本地存储，数据仅保存在本地浏览器中
-2. **模型 API**: 运行功能目前为模拟实现，需要集成真实的 AI 模型 API
-3. **浏览器兼容性**: 需要支持 IndexedDB 的现代浏览器（Chrome、Firefox、Safari、Edge）
-
-## 开发计划
-
-- [ ] 集成真实的 AI 模型 API（OpenAI、Anthropic 等）
-- [ ] 实现浏览器扩展
-- [ ] 添加用户认证和云端同步
-- [ ] 实现完整的 A/B 测试功能
-- [ ] 添加语义搜索功能
-- [ ] 实现社区功能
-
-## 许可证
-
-本项目严格尊重知识产权，支持来源与许可元数据的完整记录与导出，确保分享与二次分发时合规可追溯。
-
-## 贡献
-
-欢迎提交 Issue 和 Pull Request！
-# Favicon 更新
+```text
+api/                    Vercel functions
+public/                 Static files, robots, generated sitemap
+scripts/                Build, SEO, migration, and local test scripts
+src/                    React application
+firebase.json           Static demo and explicit Firestore resources
+vercel.json             Production SPA, functions, headers, and rewrites
+```

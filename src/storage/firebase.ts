@@ -1,7 +1,7 @@
 // Firebase Firestore 数据存储层
-// 保留 IndexedDB 作为离线 fallback
+// IndexedDB stores prompts only in explicitly local mode.
 
-import { initializeApp } from 'firebase/app';
+import { initializeApp, type FirebaseOptions } from 'firebase/app';
 import {
   getAuth,
   type Auth,
@@ -15,20 +15,24 @@ import {
 import {
   getFirestore,
   collection,
-  setDoc,
-  deleteDoc,
   doc,
   getDocs,
   getDoc,
+  getDocFromServer,
+  getDocsFromServer,
   query,
+  runTransaction,
+  where,
   orderBy,
   onSnapshot,
   Timestamp,
   serverTimestamp,
-  updateDoc,
 } from 'firebase/firestore';
 import { type Prompt, type Tag } from '../types';
 import { db as indexedDB } from './db';
+import { isPublicPrompt, PUBLIC_PROMPT_STATUSES } from '../utils/promptVisibility';
+
+export type PromptScope = 'public' | 'admin';
 
 // Firebase 配置
 const firebaseConfig = {
@@ -47,10 +51,16 @@ let firestore: ReturnType<typeof getFirestore> | null = null;
 let auth: Auth | null = null;
 
 let isFirebaseEnabled = false;
+let useLocalPrompts = false;
 
-export function initFirebase(config?: typeof firebaseConfig): void {
+export function initFirebase(config?: FirebaseOptions): void {
   try {
-    const configToUse = config || firebaseConfig;
+    useLocalPrompts = false;
+    const configured = import.meta.env.VITE_FIREBASE_CONFIG;
+    const configToUse: FirebaseOptions = config ?? (configured ? JSON.parse(configured) : firebaseConfig);
+    if (configured && (!configToUse?.apiKey || !configToUse.projectId)) {
+      throw new Error('VITE_FIREBASE_CONFIG must include apiKey and projectId.');
+    }
     // 检查配置是否完整
     if (
       configToUse.apiKey &&
@@ -63,6 +73,7 @@ export function initFirebase(config?: typeof firebaseConfig): void {
       isFirebaseEnabled = true;
       console.log('Firebase initialized successfully');
     } else {
+      useLocalPrompts = true;
       console.warn('Firebase config not provided, using IndexedDB only');
       isFirebaseEnabled = false;
     }
@@ -104,6 +115,29 @@ export async function signOutFirebase(): Promise<void> {
   await signOut(auth);
 }
 
+function readMillis(value: unknown): number | undefined {
+  if (value instanceof Timestamp) return value.toMillis();
+  return typeof value === 'number' && Number.isFinite(new Date(value).getTime()) ? value : undefined;
+}
+
+function cloudFirestore() {
+  if (!firestore || !isFirebaseEnabled) throw new Error('Firestore 暂不可用，请稍后重试。');
+  return firestore;
+}
+
+function promptQuery(scope: PromptScope) {
+  const prompts = collection(cloudFirestore(), 'prompts');
+  if (scope === 'admin') return query(prompts);
+  return query(prompts,
+    where('visibility', '==', 'public'),
+    where('isDeleted', '==', false),
+    where('status', 'in', PUBLIC_PROMPT_STATUSES));
+}
+
+function visiblePrompts(prompts: Prompt[], scope: PromptScope): Prompt[] {
+  return (scope === 'public' ? prompts.filter(isPublicPrompt) : prompts).sort((a, b) => b.createdAt - a.createdAt);
+}
+
 // 将 Firestore 文档转换为 Prompt
 // Handles both old documents (minimal fields) and new ones (full schema)
 function docToPrompt(docData: any): Prompt {
@@ -112,11 +146,11 @@ function docToPrompt(docData: any): Prompt {
     id: docData.id,
     title: data.title || '',
     content: data.content || '',
-    createdAt: data.createdAt?.toMillis?.() || data.createdAt || Date.now(),
-    updatedAt: data.updatedAt?.toMillis?.() || data.updatedAt || Date.now(),
+    createdAt: readMillis(data.createdAt) ?? Date.now(),
+    updatedAt: readMillis(data.updatedAt) ?? readMillis(data.createdAt) ?? 0,
     favorite: data.favorite ?? false,
     usageCount: data.usageCount ?? 0,
-    lastUsedAt: data.lastUsedAt?.toMillis?.() || data.lastUsedAt,
+    lastUsedAt: readMillis(data.lastUsedAt),
     // New schema fields — read if present, undefined otherwise
     slug: data.slug,
     summary: data.summary,
@@ -130,7 +164,7 @@ function docToPrompt(docData: any): Prompt {
     runCount: data.runCount ?? 0,
     createdBy: data.createdBy,
     updatedBy: data.updatedBy,
-    isDeleted: data.isDeleted ?? false,
+    isDeleted: data.isDeleted,
     sampleOutput: data.sampleOutput,
     sampleInput: data.sampleInput,
     usageMode: data.usageMode,
@@ -157,8 +191,8 @@ function docToTag(docData: any): Tag {
     usageCount: data.usageCount ?? 0,
     isActive: data.isActive ?? true,
     isSystem: data.isSystem ?? false,
-    createdAt: data.createdAt?.toMillis?.() || data.createdAt || Date.now(),
-    updatedAt: data.updatedAt?.toMillis?.() || data.updatedAt || Date.now(),
+    createdAt: readMillis(data.createdAt) ?? Date.now(),
+    updatedAt: readMillis(data.updatedAt) ?? readMillis(data.createdAt) ?? 0,
   };
 }
 
@@ -182,238 +216,185 @@ class FirebaseService {
     }
   }
 
-  /**
-   * 保存 Prompt 到 Firestore（如果启用）和 IndexedDB
-   */
   async savePrompt(prompt: Prompt): Promise<void> {
-    // 总是保存到 IndexedDB（离线支持）
-    await indexedDB.savePrompt(prompt);
-
-    // 如果 Firebase 启用，也保存到 Firestore
-    if (isFirebaseEnabled && firestore) {
-      try {
-        const promptRef = doc(firestore, 'prompts', prompt.id);
-        // 使用 setDoc 创建或更新文档（保持 ID 一致）
-        // Build document data — includes new schema fields when present
-        const docData: Record<string, any> = {
-          title: prompt.title,
-          content: prompt.content,
-          createdAt: Timestamp.fromMillis(prompt.createdAt),
-          updatedAt: serverTimestamp(),
-          favorite: prompt.favorite ?? false,
-          usageCount: prompt.usageCount ?? 0,
-          lastUsedAt: prompt.lastUsedAt
-            ? Timestamp.fromMillis(prompt.lastUsedAt)
-            : null,
-        };
-        // Write new fields only when they are explicitly set
-        if (prompt.slug !== undefined) docData.slug = prompt.slug;
-        if (prompt.summary !== undefined) docData.summary = prompt.summary;
-        if (prompt.category !== undefined) docData.category = prompt.category;
-        if (prompt.language !== undefined) docData.language = prompt.language;
-        if (prompt.status !== undefined) docData.status = prompt.status;
-        if (prompt.visibility !== undefined) docData.visibility = prompt.visibility;
-        if (prompt.tagIds !== undefined) docData.tagIds = prompt.tagIds;
-        if (prompt.tagNames !== undefined) docData.tagNames = prompt.tagNames;
-        if (prompt.searchTokens !== undefined) docData.searchTokens = prompt.searchTokens;
-        if (prompt.runCount !== undefined) docData.runCount = prompt.runCount;
-        if (prompt.createdBy !== undefined) docData.createdBy = prompt.createdBy;
-        if (prompt.updatedBy !== undefined) docData.updatedBy = prompt.updatedBy;
-        if (prompt.isDeleted !== undefined) docData.isDeleted = prompt.isDeleted;
-        if (prompt.sampleOutput !== undefined) docData.sampleOutput = prompt.sampleOutput;
-        if (prompt.sampleInput !== undefined) docData.sampleInput = prompt.sampleInput;
-
-        await setDoc(promptRef, docData, { merge: true });
-        console.log(`[Firebase] Saved prompt ${prompt.id} to Firestore`);
-      } catch (error: any) {
-        console.error('Failed to save to Firestore:', error);
-        // 显示详细错误信息
-        if (error?.code === 'permission-denied') {
-          console.error('Firestore 权限错误：请检查 Firestore 安全规则是否允许写入');
-          console.error('请访问 Firebase Console 设置 Firestore 规则，或查看 FIRESTORE_SETUP.md');
-        } else if (error?.code === 'unavailable') {
-          console.error('Firestore 不可用：请检查网络连接和 Firebase 配置');
-        }
-        // Continue using IndexedDB (already saved above)
-      }
-    } else {
-      console.warn('[Firebase] Firebase not enabled or initialized. Saving to local IndexedDB only.');
-    }
-
-    // Notify local listeners (non-Firebase mode) so UI updates without polling
-    if (!isFirebaseEnabled) {
+    if (useLocalPrompts) {
+      await indexedDB.init();
+      await indexedDB.savePrompt(prompt);
       await this.notifyLocalListeners();
+      return;
     }
+
+    const { id, createdAt, updatedAt: _updatedAt, lastUsedAt, ...fields } = prompt;
+    const data = Object.fromEntries(Object.entries(fields).filter(([, value]) => value !== undefined));
+    const store = cloudFirestore();
+    const ref = doc(store, 'prompts', id);
+    await runTransaction(store, async transaction => {
+      const existing = await transaction.get(ref);
+      if (existing.exists()) throw new Error('该指令 ID 已存在。');
+      transaction.set(ref, {
+        ...data,
+        createdAt: Timestamp.fromMillis(createdAt),
+        updatedAt: serverTimestamp(),
+        lastUsedAt: lastUsedAt === undefined ? null : Timestamp.fromMillis(lastUsedAt),
+      });
+    });
   }
 
-  /**
-   * 部分更新 Prompt（仅将修改的字段合并，不重新写入整个对象以防意外删除）
-   */
-  async updatePromptDoc(id: string, updates: Partial<Prompt>): Promise<void> {
-    // 总是保存到 IndexedDB（离线支持）
-    const existingLocal = await indexedDB.getPrompt(id);
-    if (existingLocal) {
-      await indexedDB.savePrompt({ ...existingLocal, ...updates });
-    }
-
-    if (isFirebaseEnabled && firestore) {
-      try {
-        const promptRef = doc(firestore, 'prompts', id);
-        // Remove undefined values to not trigger Firebase errors
-        const docData: Record<string, any> = {};
-        for (const [key, value] of Object.entries(updates)) {
-          if (value !== undefined) {
-            docData[key] = value;
-          }
-        }
-        docData.updatedAt = serverTimestamp();
-
-        await updateDoc(promptRef, docData);
-        console.log(`[Firebase] Patched prompt ${id} in Firestore`);
-      } catch (error: any) {
-        console.error('Failed to patch in Firestore:', error);
-      }
-    } else {
-      console.warn('[Firebase] Firebase not enabled. Applied patch to IndexedDB only.');
-    }
-
-    if (!isFirebaseEnabled) {
+  async updatePromptDoc(id: string, updates: Partial<Prompt>, expectedUpdatedAt?: number): Promise<void> {
+    if (useLocalPrompts) {
+      await indexedDB.init();
+      const existing = await indexedDB.getPrompt(id);
+      if (!existing) throw new Error('找不到这条指令。');
+      await indexedDB.savePrompt({ ...existing, ...updates, id, updatedAt: Date.now() });
       await this.notifyLocalListeners();
+      return;
     }
-  }
 
-  /**
-   * 从 Firestore 或 IndexedDB 获取 Prompt
-   */
-  async getPrompt(id: string): Promise<Prompt | null> {
-    // If Firebase is enabled, prioritize fetching from Firestore to get fresh data
-    if (isFirebaseEnabled && firestore) {
-      try {
-        const promptRef = doc(firestore, 'prompts', id);
-        const promptSnap = await getDoc(promptRef);
-        if (promptSnap.exists()) {
-          const prompt = docToPrompt(promptSnap);
-          // Update IndexedDB cache
-          await indexedDB.savePrompt(prompt);
-          return prompt;
-        }
-      } catch (error) {
-        console.error('Failed to get from Firestore:', error);
+    const data = Object.fromEntries(Object.entries(updates).filter(([, value]) => value !== undefined));
+    const store = cloudFirestore();
+    const ref = doc(store, 'prompts', id);
+    await runTransaction(store, async transaction => {
+      const current = await transaction.get(ref);
+      if (!current.exists()) throw new Error('找不到这条指令。');
+      if (expectedUpdatedAt !== undefined && docToPrompt(current).updatedAt !== expectedUpdatedAt) {
+        throw new Error('指令已在其他位置更新。请重新加载后再保存。');
       }
-    }
-
-    // Fallback to IndexedDB (if offline, Firebase disabled, or Firebase fetch failed)
-    return await indexedDB.getPrompt(id);
+      transaction.update(ref, { ...data, updatedAt: serverTimestamp() });
+    });
   }
 
-  /**
-   * 获取所有 Prompts
-   */
-  async getAllPrompts(): Promise<Prompt[]> {
-    // 优先从 IndexedDB 获取
-    const localPrompts = await indexedDB.getAllPrompts();
-
-    // 如果 Firebase 启用，同步 Firestore 数据
-    if (isFirebaseEnabled && firestore) {
-      try {
-        const q = query(collection(firestore, 'prompts'), orderBy('createdAt', 'desc'));
-        const querySnapshot = await getDocs(q);
-        const firestorePrompts = querySnapshot.docs.map((doc) => docToPrompt(doc));
-
-        // 合并本地和云端数据
-        const merged = new Map<string, Prompt>();
-        localPrompts.forEach((p) => merged.set(p.id, p));
-        firestorePrompts.forEach((p) => merged.set(p.id, p));
-
-        // 保存所有云端数据到 IndexedDB
-        for (const prompt of firestorePrompts) {
-          await indexedDB.savePrompt(prompt);
-        }
-
-        return Array.from(merged.values());
-      } catch (error) {
-        console.error('Failed to get from Firestore:', error);
-        return localPrompts;
+  async getPrompt(id: string, scope: PromptScope = 'public'): Promise<Prompt | null> {
+    if (useLocalPrompts) {
+      await indexedDB.init();
+      const local = await indexedDB.getPrompt(id);
+      return local && (scope === 'admin' || isPublicPrompt(local)) ? local : null;
+    }
+    const ref = doc(cloudFirestore(), 'prompts', id);
+    try {
+      const snapshot = await getDocFromServer(ref);
+      if (scope === 'public' && snapshot.metadata.hasPendingWrites) return null;
+      if (!snapshot.exists() || (scope === 'public' && !isPublicPrompt(snapshot.data()))) {
+        return null;
       }
+      return docToPrompt(snapshot);
+    } catch (error) {
+      if (scope === 'public' && (error as { code?: string }).code === 'permission-denied') {
+        return null;
+      }
+      throw error;
     }
-
-    return localPrompts;
   }
 
-  /**
-   * 删除 Prompt
-   */
+  async getAllPrompts(scope: PromptScope = 'public'): Promise<Prompt[]> {
+    if (useLocalPrompts) {
+      await indexedDB.init();
+      return visiblePrompts(await indexedDB.getAllPrompts(), scope);
+    }
+    const snapshot = await getDocsFromServer(promptQuery(scope));
+    const confirmed = scope === 'public' ? snapshot.docs.filter(item => !item.metadata.hasPendingWrites) : snapshot.docs;
+    return visiblePrompts(confirmed.map(docToPrompt), scope);
+  }
+
+  async getPromptsWithTag(tagId: string): Promise<Prompt[]> {
+    const prompts = collection(cloudFirestore(), 'prompts');
+    const snapshot = await getDocsFromServer(query(prompts, where('tagIds', 'array-contains', tagId)));
+    return snapshot.docs.map(docToPrompt);
+  }
+
+  subscribeToPublishedPrompt(id: string, callback: (prompt: Prompt | null) => void, onError?: (error: unknown) => void): (() => void) | null {
+    if (useLocalPrompts) return this.subscribeToPrompts(prompts => callback(prompts.find(prompt => prompt.id === id) ?? null), onError);
+
+    let confirmed = false;
+    const offline = () => onError?.(new Error('无法连接指令库，请恢复网络后重试。'));
+    const unavailable = () => callback(null);
+    try {
+      const ref = doc(cloudFirestore(), 'prompts', id);
+      const unsubscribe = onSnapshot(ref, { includeMetadataChanges: true }, snapshot => {
+        if (snapshot.metadata.fromCache) {
+          if (confirmed || !navigator.onLine) offline();
+          return;
+        }
+        if (snapshot.metadata.hasPendingWrites) return;
+        confirmed = true;
+        if (!snapshot.exists() || !isPublicPrompt(snapshot.data())) unavailable();
+        else callback(docToPrompt(snapshot));
+      }, error => {
+        if (error.code === 'permission-denied') unavailable();
+        else onError?.(error);
+      });
+      window.addEventListener('offline', offline);
+      return () => {
+        unsubscribe();
+        window.removeEventListener('offline', offline);
+      };
+    } catch (error) {
+      onError?.(error);
+      return null;
+    }
+  }
+
   async deletePrompt(id: string): Promise<void> {
-    // 从 IndexedDB 删除
-    await indexedDB.deletePrompt(id);
-
-    // 如果 Firebase 启用，从 Firestore 删除
-    if (isFirebaseEnabled && firestore) {
-      try {
-        const promptRef = doc(firestore, 'prompts', id);
-        await deleteDoc(promptRef);
-      } catch (error) {
-        console.error('Failed to delete from Firestore:', error);
-      }
-    }
-
-    // Notify local listeners (non-Firebase mode) so UI updates without polling
-    if (!isFirebaseEnabled) {
+    if (useLocalPrompts) {
+      await indexedDB.init();
+      await indexedDB.deletePrompt(id);
       await this.notifyLocalListeners();
+      return;
     }
+
+    const store = cloudFirestore();
+    await runTransaction(store, async transaction => {
+      transaction.delete(doc(store, 'prompts', id));
+    });
   }
 
-  /**
-   * 搜索 Prompts
-   */
   async searchPrompts(searchQuery: string): Promise<Prompt[]> {
-    // 使用 IndexedDB 搜索（更快）
-    return indexedDB.searchPrompts(searchQuery);
+    const text = searchQuery.toLowerCase();
+    return (await this.getAllPrompts()).filter(prompt =>
+      prompt.title.toLowerCase().includes(text) || prompt.content.toLowerCase().includes(text));
   }
 
-  /**
-   * 监听 Firestore 实时更新
-   */
   subscribeToPrompts(
     callback: (prompts: Prompt[]) => void,
-    onError?: (error: unknown) => void
+    onError?: (error: unknown) => void,
+    scope: PromptScope = 'public',
   ): (() => void) | null {
-    if (!isFirebaseEnabled || !firestore) {
-      // Non-Firebase mode: register listener + do one initial load.
-      // Subsequent updates are pushed via notifyLocalListeners()
-      // when savePrompt / deletePrompt are called.
-      this.localListeners.add(callback);
-
-      // Initial load so the UI gets data immediately
-      indexedDB.getAllPrompts().then(callback).catch(error => { console.error(error); onError?.(error); });
-
-      // Return cleanup function that removes this listener
-      return () => {
-        this.localListeners.delete(callback);
+    if (useLocalPrompts) {
+      let active = true;
+      const notify = (prompts: Prompt[]) => {
+        if (active) callback(visiblePrompts([...prompts], scope));
       };
+      this.localListeners.add(notify);
+      void indexedDB.init().then(() => indexedDB.getAllPrompts()).then(notify).catch(error => {
+        if (active) onError?.(error);
+      });
+      return () => { active = false; this.localListeners.delete(notify); };
     }
 
+    let waitingForServer = true;
+    const reportOffline = () => {
+      callback([]);
+      onError?.(new Error('无法连接指令库，请恢复网络后重试。'));
+    };
+
     try {
-      const q = query(collection(firestore, 'prompts'), orderBy('createdAt', 'desc'));
-      const unsubscribe = onSnapshot(
-        q,
-        (snapshot) => {
-          const prompts = snapshot.docs.map((d) => docToPrompt(d));
-          // 同步到 IndexedDB
-          prompts.forEach((prompt) => {
-            indexedDB.savePrompt(prompt).catch(console.error);
-          });
-          callback(prompts);
-        },
-        (error) => {
-          console.error('Firestore subscription error:', error);
-          // 失败时从 IndexedDB 获取
-          indexedDB.getAllPrompts().then(prompts => { callback(prompts); onError?.(error); }).catch(onError ?? console.error);
+      const unsubscribe = onSnapshot(promptQuery(scope), { includeMetadataChanges: true }, snapshot => {
+        if (snapshot.metadata.fromCache) {
+          if (!waitingForServer || !navigator.onLine) reportOffline();
+          return;
         }
-      );
-      return unsubscribe;
+        if (snapshot.metadata.hasPendingWrites) return;
+        waitingForServer = false;
+        callback(visiblePrompts(snapshot.docs.map(docToPrompt), scope));
+      }, error => {
+        callback([]);
+        onError?.(error);
+      });
+      window.addEventListener('offline', reportOffline);
+      return () => {
+        unsubscribe();
+        window.removeEventListener('offline', reportOffline);
+      };
     } catch (error) {
-      console.error('Failed to subscribe to Firestore:', error);
       onError?.(error);
       return null;
     }
@@ -425,13 +406,10 @@ class FirebaseService {
    * Save a tag to Firestore
    */
   async saveTag(tag: Tag): Promise<void> {
-    if (!isFirebaseEnabled || !firestore) {
-      console.warn('[Firebase] Tags require Firebase. Skipping saveTag.');
-      return;
-    }
-    try {
-      const tagRef = doc(firestore, 'tags', tag.id);
-      await setDoc(tagRef, {
+    const store = cloudFirestore();
+    await runTransaction(store, async transaction => {
+      const tagRef = doc(store, 'tags', tag.id);
+      transaction.set(tagRef, {
         slug: tag.slug,
         name: tag.name,
         description: tag.description ?? null,
@@ -446,9 +424,7 @@ class FirebaseService {
         createdAt: Timestamp.fromMillis(tag.createdAt),
         updatedAt: serverTimestamp(),
       }, { merge: true });
-    } catch (error) {
-      console.error('Failed to save tag to Firestore:', error);
-    }
+    });
   }
 
   /**
@@ -487,13 +463,10 @@ class FirebaseService {
    * Delete a tag from Firestore
    */
   async deleteTag(id: string): Promise<void> {
-    if (!isFirebaseEnabled || !firestore) return;
-    try {
-      const tagRef = doc(firestore, 'tags', id);
-      await deleteDoc(tagRef);
-    } catch (error) {
-      console.error('Failed to delete tag from Firestore:', error);
-    }
+    const store = cloudFirestore();
+    await runTransaction(store, async transaction => {
+      transaction.delete(doc(store, 'tags', id));
+    });
   }
 
   /**

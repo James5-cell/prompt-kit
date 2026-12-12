@@ -42,3 +42,6 @@ dist-ssr
 .repowise
 .local-backups/
 .firebase/
+
+# Free-worker run artifacts (logs + reports)
+.codex-free-worker/

@@ -5,18 +5,15 @@ service cloud.firestore {
       return request.auth != null && request.auth.token.admin == true;
     }
 
-    // Prompts 集合规则
-    match /prompts/{promptId} {
-      // 任何人可讀
-      allow read: if true;
+    function isPublicPrompt() {
+      return resource.data.visibility == 'public'
+        && resource.data.isDeleted == false
+        && resource.data.status in ['published', 'active'];
+    }
 
-      // 僅管理員（Custom Claims: admin=true）可寫入和刪除
-      allow create, delete: if isAdmin();
-      
-      // 僅管理員可做任意修改；非管理員僅限修改 usageCount、lastUsedAt 和 updatedAt 統計欄位
-      allow update: if isAdmin() || (
-        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['usageCount', 'lastUsedAt', 'updatedAt'])
-      );
+    match /prompts/{promptId} {
+      allow get, list: if isAdmin() || isPublicPrompt();
+      allow create, update, delete: if isAdmin();
     }
 
     // Tags 集合规则
@@ -30,8 +27,7 @@ service cloud.firestore {
 
     // Settings 集合规则
     match /settings/{document} {
-      // 任何人可讀配置檔
-      allow read: if true;
+      allow read: if isAdmin() || document == 'ai_models';
 
       // 僅管理員可寫配置檔
       allow create, update, delete: if isAdmin();

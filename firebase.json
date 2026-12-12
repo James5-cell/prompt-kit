@@ -1,6 +1,8 @@
 {
   "hosting": {
     "public": "dist",
+    "cleanUrls": true,
+    "trailingSlash": false,
     "ignore": [
       "firebase.json",
       "**/.*",
@@ -8,17 +10,69 @@
     ],
     "rewrites": [
       {
+        "source": "/api/**",
+        "destination": "/api-unavailable.json"
+      },
+      {
+        "source": "/_nvidia/**",
+        "destination": "/api-unavailable.json"
+      },
+      {
         "source": "**",
         "destination": "/index.html"
       }
     ],
     "headers": [
       {
-        "source": "**/*.@(js|css)",
+        "source": "**",
+        "headers": [
+          {
+            "key": "X-Prompt-Kit-Runtime",
+            "value": "firebase-static-demo"
+          },
+          {
+            "key": "X-Robots-Tag",
+            "value": "noindex, nofollow"
+          }
+        ]
+      },
+      {
+        "source": "assets/**",
         "headers": [
           {
             "key": "Cache-Control",
-            "value": "max-age=31536000"
+            "value": "public, max-age=31536000, immutable"
+          }
+        ]
+      },
+      {
+        "source": "**/*.html",
+        "headers": [
+          {
+            "key": "Cache-Control",
+            "value": "public, max-age=0, must-revalidate"
+          }
+        ]
+      },
+      {
+        "source": "@(robots.txt|sitemap.xml|site.webmanifest|manifest.json|llms.txt|llms-full.txt)",
+        "headers": [
+          {
+            "key": "Cache-Control",
+            "value": "public, max-age=300, must-revalidate"
+          }
+        ]
+      },
+      {
+        "source": "/api-unavailable.json",
+        "headers": [
+          {
+            "key": "Content-Type",
+            "value": "application/json; charset=utf-8"
+          },
+          {
+            "key": "Cache-Control",
+            "value": "no-store"
           }
         ]
       },
@@ -27,7 +81,7 @@
         "headers": [
           {
             "key": "Cache-Control",
-            "value": "max-age=31536000"
+            "value": "public, max-age=3600, must-revalidate"
           }
         ]
       }
@@ -38,4 +92,3 @@
     "indexes": "firestore.indexes.json"
   }
 }
-
