@@ -70,6 +70,7 @@
   font-size: 15px;
   font-weight: 700;
   letter-spacing: -0.02em;
+  white-space: nowrap;
 }
 
 .primary-nav {
@@ -326,6 +327,22 @@
 
   .login-button {
     padding-inline: 10px;
+  }
+}
+
+@media (max-width: 480px) {
+  .account-chip {
+    max-width: min(34vw, 132px);
+    height: 44px;
+    padding-inline: 8px;
+  }
+
+  .account-chip.is-admin .account-email {
+    display: none;
+  }
+
+  .new-prompt-shortcut {
+    display: none;
   }
 }
 

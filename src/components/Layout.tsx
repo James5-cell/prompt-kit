@@ -72,7 +72,7 @@ export default function Layout({ children }: LayoutProps) {
               <span className="auth-loading" aria-label="正在检查登录状态">•••</span>
             ) : userEmail ? (
               <>
-                <span className="account-chip" title={userEmail}>
+                <span className={`account-chip${isAdmin ? ' is-admin' : ''}`} title={userEmail}>
                   <span className="account-email">{userEmail}</span>
                   {isAdmin && <span className="admin-badge">Admin</span>}
                 </span>
