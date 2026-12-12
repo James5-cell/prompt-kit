@@ -130,9 +130,16 @@ export class PromptService {
       id,
       updatedAt: Date.now(),
     };
-    const changesPublication = updates.status !== undefined || updates.visibility !== undefined;
-    if (changesPublication || updates.title !== undefined || updates.content !== undefined || updates.usageMode !== undefined) {
-      const error = validatePromptForSave(updated, { requirePublicationDetails: changesPublication });
+    const publishesToPublic = isPublishedStatus(updated.status) && updated.visibility === 'public';
+    const needsValidation =
+      publishesToPublic
+      || updates.title !== undefined
+      || updates.content !== undefined
+      || updates.usageMode !== undefined;
+    if (needsValidation) {
+      const error = validatePromptForSave(updated, {
+        requirePublicationDetails: publishesToPublic,
+      });
       if (error) throw new Error(error);
     }
     exactUpdates.searchTokens = buildSearchTokens(updated);

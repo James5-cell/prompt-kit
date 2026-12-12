@@ -488,41 +488,136 @@
   text-shadow: 0 0 8px rgba(0, 229, 255, 0.2);
 }
 
-.status-badge {
+.admin-status-control {
+  position: relative;
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  min-height: 24px;
+  min-height: 28px;
   flex: 0 0 auto;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  transition:
+    border-color 0.15s ease,
+    background-color 0.15s ease,
+    opacity 0.15s ease;
+}
+
+.admin-status-control:hover {
+  filter: brightness(1.08);
+}
+
+.admin-status-control:focus-within {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+.admin-status-control.is-updating {
+  opacity: 0.6;
+}
+
+.admin-status-control select {
+  min-width: 76px;
+  min-height: 26px;
+  padding: 3px 24px;
+  border: 0;
+  border-radius: inherit;
+  appearance: none;
+  background: transparent;
+  color: inherit;
   font-family: var(--font-sans);
   font-size: 11px;
   font-weight: 650;
   line-height: 1.2;
-  padding: 3px 9px;
-  border-radius: 999px;
   white-space: nowrap;
+  cursor: pointer;
 }
 
-.status-badge svg {
-  flex: 0 0 auto;
+.admin-status-control select:disabled {
+  cursor: wait;
 }
 
-.status-published {
+.admin-status-control select option {
+  background: #15181e;
+  color: #f4f4f5;
+}
+
+.admin-status-control-icon,
+.admin-status-control-chevron {
+  position: absolute;
+  top: 50%;
+  z-index: 1;
+  pointer-events: none;
+  transform: translateY(-50%);
+}
+
+.admin-status-control-icon {
+  left: 9px;
+}
+
+.admin-status-control-chevron {
+  right: 8px;
+}
+
+.admin-status-control-published {
   background: rgba(16, 185, 129, 0.12);
   color: #a7f3d0;
   border: 1px solid rgba(52, 211, 153, 0.3);
 }
 
-.status-draft {
+.admin-status-control-draft {
   background: rgba(245, 158, 11, 0.11);
   color: #fde68a;
   border: 1px solid rgba(251, 191, 36, 0.3);
 }
 
-.status-private {
+.admin-status-control-private {
   background: rgba(124, 58, 237, 0.13);
   color: #ddd6fe;
   border: 1px solid rgba(167, 139, 250, 0.3);
+}
+
+.status-feedback {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  font-size: 13px;
+}
+
+.status-feedback-success {
+  border-color: rgba(52, 211, 153, 0.28);
+  background: rgba(16, 185, 129, 0.08);
+  color: #a7f3d0;
+}
+
+.status-feedback-error {
+  border-color: rgba(248, 113, 113, 0.32);
+  background: rgba(239, 68, 68, 0.08);
+  color: #fecaca;
+}
+
+.status-feedback-close {
+  width: 30px;
+  height: 30px;
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: currentColor;
+  cursor: pointer;
+  opacity: 0.75;
+}
+
+.status-feedback-close:hover {
+  background: rgba(255, 255, 255, 0.06);
+  opacity: 1;
 }
 
 /* Card Summary (1-line) */
@@ -1082,6 +1177,9 @@
   /* Touch targets: filter/search controls keep >=44px height at 375px width */
   .search-input,
   .admin-status-option,
+  .admin-status-control,
+  .admin-status-control select,
+  .status-feedback-close,
   .filter-choice,
   .tag-chip-option,
   .tag-show-more,

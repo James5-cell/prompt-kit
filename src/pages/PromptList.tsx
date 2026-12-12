@@ -43,6 +43,24 @@ type AdminPromptState = 'published' | 'draft' | 'private';
 
 const ADMIN_STATUS_ORDER: AdminPromptState[] = ['published', 'draft', 'private'];
 
+const ADMIN_STATUS_VALUES: Record<
+  AdminPromptState,
+  Pick<Prompt, 'status' | 'visibility'>
+> = {
+  published: {
+    status: 'published',
+    visibility: 'public',
+  },
+  draft: {
+    status: 'draft',
+    visibility: 'public',
+  },
+  private: {
+    status: 'private',
+    visibility: 'private',
+  },
+};
+
 const ADMIN_STATUS_META: Record<
   AdminPromptState,
   { label: string; description: string; icon: LucideIcon }
@@ -183,6 +201,17 @@ export default function PromptList() {
 
   // UI micro-state
   const [copiedId, setCopiedId]     = useState<string | null>(null);
+  const [updatingStatusId, setUpdatingStatusId] = useState<string | null>(null);
+  const [statusFeedback, setStatusFeedback] = useState<{
+    kind: 'success' | 'error';
+    message: string;
+  } | null>(null);
+
+  useEffect(() => {
+    if (statusFeedback?.kind !== 'success') return;
+    const timeoutId = window.setTimeout(() => setStatusFeedback(null), 4000);
+    return () => window.clearTimeout(timeoutId);
+  }, [statusFeedback]);
 
   // ── Real-time subscriptions ───────────────────────────────
   useEffect(() => {
@@ -316,6 +345,36 @@ export default function PromptList() {
     } catch (error) {
       console.error('[Favorite] Operation failed:', error);
       alert('操作失敗，請檢查網路後重試。');
+    }
+  }
+
+  async function updatePromptState(prompt: Prompt, nextState: AdminPromptState) {
+    const currentState = getAdminPromptState(prompt);
+    if (!isAdmin || updatingStatusId || currentState === nextState) return;
+
+    const nextMeta = ADMIN_STATUS_META[nextState];
+    setUpdatingStatusId(prompt.id);
+    setStatusFeedback(null);
+
+    try {
+      const updated = await promptService.updatePrompt(
+        prompt.id,
+        ADMIN_STATUS_VALUES[nextState],
+        prompt.updatedAt,
+      );
+      setPrompts(current => current.map(item => item.id === prompt.id ? updated : item));
+      setStatusFeedback({
+        kind: 'success',
+        message: `「${prompt.title}」已切換為${nextMeta.label}。`,
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      setStatusFeedback({
+        kind: 'error',
+        message: `「${prompt.title}」切換失敗：${message}`,
+      });
+    } finally {
+      setUpdatingStatusId(null);
     }
   }
 
@@ -691,6 +750,23 @@ export default function PromptList() {
         </div>
       )}
 
+      {statusFeedback && (
+        <div
+          className={`status-feedback status-feedback-${statusFeedback.kind}`}
+          role={statusFeedback.kind === 'error' ? 'alert' : 'status'}
+        >
+          <span>{statusFeedback.message}</span>
+          <button
+            type="button"
+            className="status-feedback-close"
+            onClick={() => setStatusFeedback(null)}
+            aria-label="關閉狀態提示"
+          >
+            <X size={14} aria-hidden="true" />
+          </button>
+        </div>
+      )}
+
       {loadError && (
         <div className="library-load-error mb-4 rounded-lg border border-amber-700 p-3 text-amber-200">
           <p role="alert">{loadError}</p>
@@ -737,14 +813,41 @@ export default function PromptList() {
                     </span>
                   </div>
                   {adminStatus && AdminStatusIcon && (
-                    <span
-                      className={`status-badge status-${adminStatus.state}`}
+                    <label
+                      className={`admin-status-control admin-status-control-${adminStatus.state} ${updatingStatusId === prompt.id ? 'is-updating' : ''}`}
                       title={adminStatus.description}
-                      aria-label={`${adminStatus.label}，${adminStatus.description}`}
+                      aria-busy={updatingStatusId === prompt.id}
                     >
-                      <AdminStatusIcon size={12} strokeWidth={2.2} aria-hidden="true" />
-                      <span>{adminStatus.label}</span>
-                    </span>
+                      <AdminStatusIcon
+                        size={12}
+                        strokeWidth={2.2}
+                        className="admin-status-control-icon"
+                        aria-hidden="true"
+                      />
+                      <select
+                        value={adminStatus.state}
+                        onChange={event => {
+                          const nextState = event.target.value;
+                          if (isAdminPromptState(nextState)) {
+                            void updatePromptState(prompt, nextState);
+                          }
+                        }}
+                        disabled={updatingStatusId === prompt.id}
+                        aria-label={`快速切換「${prompt.title}」的狀態，目前為${adminStatus.label}`}
+                      >
+                        {ADMIN_STATUS_ORDER.map(state => (
+                          <option key={state} value={state}>
+                            {ADMIN_STATUS_META[state].label}
+                          </option>
+                        ))}
+                      </select>
+                      <ChevronDown
+                        size={11}
+                        strokeWidth={2.4}
+                        className="admin-status-control-chevron"
+                        aria-hidden="true"
+                      />
+                    </label>
                   )}
                 </div>
 

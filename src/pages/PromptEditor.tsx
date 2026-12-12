@@ -226,7 +226,7 @@ export default function PromptEditor() {
               <button 
                 className={`status-toggle-btn ${status === 'draft' ? 'active' : ''}`}
                 aria-pressed={status === 'draft'}
-                onClick={() => setStatus('draft')}
+                onClick={() => { setStatus('draft'); setVisibility('public'); }}
               >
                 草稿
               </button>
