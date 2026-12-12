@@ -880,6 +880,12 @@
     gap: 12px;
   }
 
+  .prompt-title {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+
   /* Collapsible filter panel — compact single-row header when collapsed */
   .filter-panel {
     padding: 4px 16px;

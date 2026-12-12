@@ -377,6 +377,7 @@
   .status-toggle-btn {
     flex: 1;
     text-align: center;
+    min-height: 44px;
   }
 
   .prompt-editor .header-actions button.btn-secondary,
@@ -393,6 +394,19 @@
 
   .title-input {
     font-size: 15px;
+  }
+
+  .prompt-editor input[type="text"],
+  .prompt-editor input[type="number"],
+  .prompt-editor input.input-base,
+  .prompt-editor select,
+  .tag-create-input {
+    min-height: 44px;
+  }
+
+  .tag-create-input {
+    width: min(100%, 240px) !important;
+    font-size: 16px !important;
   }
 
   .content-textarea {

@@ -969,6 +969,10 @@
 /* ── Responsive ──────────────────────────────────────────── */
 
 @media (max-width: 768px) {
+  .detail-variable-preview-head button {
+    min-height: 44px;
+  }
+
   html:has(.prompt-detail) {
     scroll-padding-block: 76px calc(84px + env(safe-area-inset-bottom));
   }

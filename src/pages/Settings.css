@@ -7,13 +7,16 @@
 }
 
 .settings-header {
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 20px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
   margin-bottom: 18px;
   padding-bottom: 16px;
   border-bottom: 1px solid var(--border);
+}
+
+.settings-header > div {
+  min-width: 0;
 }
 
 .settings-header h1 {
@@ -23,6 +26,7 @@
   font-size: 22px;
   font-weight: 700;
   letter-spacing: -0.02em;
+  overflow-wrap: anywhere;
 }
 
 .settings-header > div > p {
@@ -33,14 +37,15 @@
 }
 
 .settings-privacy-note {
-  display: inline-flex;
-  align-items: center;
+  display: flex;
+  align-items: flex-start;
   gap: 6px;
-  flex-shrink: 0;
+  min-width: 0;
   margin: 0;
   color: var(--text-muted);
   font-size: 13px;
   line-height: 1.5;
+  overflow-wrap: anywhere;
 }
 
 .settings-privacy-note svg {
@@ -259,6 +264,10 @@
   gap: 7px;
 }
 
+.api-key-inline:has(.btn-danger) {
+  grid-template-columns: minmax(0, 1fr) auto auto;
+}
+
 .api-key-inline button {
   min-height: 38px;
   padding: 0 11px;
@@ -340,8 +349,6 @@
   }
 
   .settings-header {
-    align-items: flex-start;
-    flex-direction: column;
     gap: 9px;
   }
 
@@ -383,6 +390,11 @@
 
   .provider-panel-meta {
     align-items: flex-start;
+    flex-wrap: wrap;
+  }
+
+  .set-default-button {
+    min-height: 44px;
   }
 
   .provider-config-grid {
@@ -399,5 +411,6 @@
 }
 
 @media (max-width: 380px) {
-  .api-key-inline { grid-template-columns: 1fr; }
+  .api-key-inline,
+  .api-key-inline:has(.btn-danger) { grid-template-columns: 1fr; }
 }
