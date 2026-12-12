@@ -23,7 +23,7 @@ const firestoreMock = moduleUrl(`
 `);
 
 const services = moduleUrl(`
-  export const state = { documents: new Map(), dispatches: [], usageWrites: 0, visible: true,
+  export const state = { documents: new Map(), dispatches: [], generated: [], usageWrites: 0, visible: true,
     unavailable: false, hideOnReservation: false, hideOnRead: 0, reads: 0 };
   const snapshot = (id) => ({
     get exists() { return state.documents.has(id); },
@@ -69,7 +69,11 @@ const services = moduleUrl(`
   export const getPlatformApiKey = () => 'fixture-platform-key';
   export const isPlatformModel = (provider, model) => provider === 'gemini' && model === 'fixture-model';
   export const normalizeProviderKey = key => key.trim().replace(/^['"]|['"]$/g, '').trim();
-  export const resolveAIModel = ({ provider, model, apiKey }) => ({ provider, model, apiKey });
+  export const resolveAIModel = (options) => options;
+  export const generateText = async options => {
+    state.generated.push(options);
+    return { text: 'OK', finishReason: 'stop' };
+  };
   export const streamText = options => {
     state.dispatches.push(options);
     return {
@@ -91,6 +95,7 @@ const handlerUrl = await compiled('api/ai-test.ts', {
   '../src/utils/trialBudget.js': await compiled('src/utils/trialBudget.ts'),
   '../src/utils/promptVisibility.js': visibility,
   '../src/config/aiModels.js': await compiled('src/config/aiModels.ts'),
+  '../src/config/aiEndpoints.js': await compiled('src/config/aiEndpoints.ts'),
   './_lib/ai/providerFactory.js': services,
   './_lib/ai/trialQuota.js': quota,
   './_lib/db.js': services,
@@ -99,6 +104,15 @@ const handlerUrl = await compiled('api/ai-test.ts', {
 const { default: handler } = await import(handlerUrl);
 const { state } = await import(services);
 const { default: catchAll } = await import(await compiled('api/nvidia/[...path].ts'));
+const connectionTestUrl = await compiled('api/ai-connection-test.ts', {
+  ai: services,
+  zod: import.meta.resolve('zod'),
+  '../src/config/aiEndpoints.js': await compiled('src/config/aiEndpoints.ts'),
+  './_lib/ai/providerFactory.js': services,
+  './_lib/db.js': services,
+  './_lib/requestBody.js': await compiled('api/_lib/requestBody.ts'),
+});
+const { default: connectionTest } = await import(connectionTestUrl);
 
 const userMessage = { role: 'user', content: 'Short sample text.' };
 const body = (overrides = {}) => ({ mode: 'trial', promptId: 'fixture', requestId: randomUUID(), messages: [userMessage], ...overrides });
@@ -135,6 +149,8 @@ try {
     model: 'fixture-model', apiKey: 'fixture-user-key', messages: [userMessage] })).status, 409);
   state.hideOnRead = 0;
   state.visible = true;
+  assert.equal((await invoke({ mode: 'byok', promptId: 'fixture', provider: 'openai', endpointId: 'anthropic',
+    model: 'fixture-model', apiKey: 'fixture-user-key', messages: [userMessage] })).status, 400);
   assert.equal(state.dispatches.length, 0);
 
   const request = body();
@@ -174,6 +190,24 @@ try {
   assert.equal(state.dispatches[0].model.apiKey, 'fixture-platform-key');
   assert.equal(state.usageWrites, 9);
   assert.equal(state.dispatches[0].maxRetries, 0);
+
+  const connectionRequest = (overrides = {}, authorization = token) => connectionTest.fetch(new Request('https://example.invalid/api/ai-connection-test', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...(authorization ? { Authorization: authorization } : {}) },
+    body: JSON.stringify({
+      endpointId: 'nvidia',
+      model: 'nvidia/fixture-model',
+      apiKey: 'fixture-user-key',
+      ...overrides,
+    }),
+  }));
+  assert.equal((await connectionRequest({}, '')).status, 401);
+  assert.equal((await connectionRequest({ endpointId: 'unknown' })).status, 400);
+  const connectionSuccess = await connectionRequest();
+  assert.equal(connectionSuccess.status, 200);
+  assert.deepEqual(await connectionSuccess.json(), { ok: true, text: 'OK' });
+  assert.equal(state.generated.at(-1).model.provider, 'openai');
+  assert.equal(state.generated.at(-1).model.baseUrl, 'https://integrate.api.nvidia.com/v1');
 
   const cancellable = await invoke({
     mode: 'byok', promptId: 'fixture', provider: 'openai', model: 'fixture-model',

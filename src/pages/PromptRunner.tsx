@@ -15,6 +15,7 @@ import { promptService } from '../services/promptService';
 import { aiModelRegistry } from '../services/aiModelRegistry';
 import type { AIModelConfig } from '../config/aiModels';
 import { db } from '../storage/db';
+import { aiConnectionService, type AIConnectionConfig } from '../services/aiConnectionService';
 import { generateId } from '../utils/id';
 import type { AIProvider } from '../services/aiProviders/types';
 import { executeChatStream, type ChatMessageItem } from '../services/aiTestClient';
@@ -114,10 +115,17 @@ function Runner() {
   const [modelChoice, setSelectedModelId] = useState('');
   const [allModels, setAllModels] = useState<AIModelConfig[]>([]);
   const [configuredProviders, setConfiguredProviders] = useState<AIProvider[]>([]);
+  const [personalConnection, setPersonalConnection] = useState<AIConnectionConfig | null>(null);
   const [mode, setMode] = useState<'trial' | 'byok'>('trial');
   const [isInitializing, setIsInitializing] = useState(true);
   const availableModels = allModels.filter(model => model.provider === selectedProvider);
-  const selectedModelId = availableModels.some(model => model.id === modelChoice) ? modelChoice : availableModels[0]?.id ?? '';
+  const selectedModelId = personalConnection
+    ? personalConnection.model
+    : availableModels.some(model => model.id === modelChoice)
+      ? modelChoice
+      : availableModels[0]?.id ?? '';
+  const personalConnectionLabel = personalConnection?.endpointLabel || PROVIDER_LABELS[selectedProvider];
+  const hasPersonalConfig = Boolean(personalConnection) || configuredProviders.length > 0;
   const hasAnyApiKey = mode === 'byok';
   const turnCount = mode === 'trial' ? trialTurns : messages.filter(m => m.role === 'user').length;
   const isMaxTurnsReached = mode === 'trial' && trialTurns >= MAX_TURNS;
@@ -185,7 +193,8 @@ function Runner() {
     const load = async () => {
       try {
         await db.init();
-        const [keys, preferred, model, models] = await Promise.all([
+        const [connection, keys, preferred, model, models] = await Promise.all([
+          aiConnectionService.load(),
           Promise.all(PROVIDERS.map(provider => db.getSetting(`${provider}ApiKey`))),
           db.getSetting('defaultAIProvider'),
           db.getSetting('defaultAIModel'),
@@ -196,7 +205,12 @@ function Runner() {
         const chosen = configured.find(provider => provider === preferred) ?? configured[0];
         setConfiguredProviders(configured);
         setAllModels(models);
-        if (chosen) {
+        setPersonalConnection(connection);
+        if (connection) {
+          setSelectedProvider(connection.provider);
+          setSelectedModelId(connection.model);
+          setMode('byok');
+        } else if (chosen) {
           setSelectedProvider(chosen);
           setSelectedModelId(model ?? '');
         }
@@ -306,8 +320,14 @@ function Runner() {
     let trialAdmitted = false;
 
     try {
-      const apiKey = mode === 'byok' ? (await db.getSetting(`${selectedProvider}ApiKey`))?.trim() : undefined;
-      if (mode === 'byok' && (!apiKey || !selectedModelId)) {
+      const activeConnection = mode === 'byok' ? await aiConnectionService.load() : null;
+      const legacyApiKey = mode === 'byok' && !activeConnection
+        ? (await db.getSetting(`${selectedProvider}ApiKey`))?.trim()
+        : undefined;
+      const apiKey = activeConnection?.apiKey || legacyApiKey;
+      const requestProvider = activeConnection?.provider || selectedProvider;
+      const requestModel = activeConnection?.model || selectedModelId;
+      if (mode === 'byok' && (!apiKey || !requestModel)) {
         throw new Error('请为所选服务商配置金钥和模型，或切换到平台试用。');
       }
 
@@ -322,7 +342,14 @@ function Runner() {
       };
       const result = await executeChatStream(
         mode === 'byok'
-          ? { ...common, mode, provider: selectedProvider, model: selectedModelId, apiKey: apiKey! }
+          ? {
+              ...common,
+              mode,
+              provider: requestProvider,
+              endpointId: activeConnection?.endpointId,
+              model: requestModel,
+              apiKey: apiKey!,
+            }
           : {
               ...common,
               mode,
@@ -493,6 +520,7 @@ function Runner() {
                 prompt={trialPrompt ?? prompt}
                 hasAnyApiKey={hasAnyApiKey}
                 configuredProviders={configuredProviders}
+                personalConnection={personalConnection}
                 setMode={setMode}
                 selectedProvider={selectedProvider}
                 setSelectedProvider={setSelectedProvider}
@@ -518,10 +546,10 @@ function Runner() {
               <PlaygroundStatusBar 
                 turnCount={turnCount}
                 maxTurns={hasAnyApiKey ? 0 : MAX_TURNS}
-                provider={selectedProvider}
+                provider={personalConnectionLabel}
                 model={selectedModelId}
                 hasAnyApiKey={hasAnyApiKey}
-                canUseByok={configuredProviders.length > 0 && Boolean(selectedModelId)}
+                canUseByok={hasPersonalConfig && Boolean(selectedModelId)}
                 isFocusMode={isFocusMode}
                 setIsFocusMode={setIsFocusMode}
                 showTemplate={showTemplateDuringChat}
@@ -816,6 +844,7 @@ function RunnerSetupPanel({
   prompt,
   hasAnyApiKey,
   configuredProviders,
+  personalConnection,
   setMode,
   selectedProvider,
   setSelectedProvider,
@@ -835,6 +864,7 @@ function RunnerSetupPanel({
   prompt: Prompt;
   hasAnyApiKey: boolean;
   configuredProviders: AIProvider[];
+  personalConnection: AIConnectionConfig | null;
   setMode: (mode: 'trial' | 'byok') => void;
   selectedProvider: AIProvider;
   setSelectedProvider: (p: AIProvider) => void;
@@ -894,12 +924,14 @@ function RunnerSetupPanel({
         </div>
         <p className="runner-mode-note">
           {hasAnyApiKey
-            ? `這次由 ${PROVIDER_LABELS[selectedProvider]} 處理，使用你的 API Key。`
+            ? personalConnection
+              ? `這次由 ${personalConnection.endpointLabel} (${personalConnection.model}) 處理，使用你的 API Key。`
+              : `這次由 ${PROVIDER_LABELS[selectedProvider]} 處理，使用你的 API Key。`
             : `使用平台免費模型，每次最多 ${MAX_TURNS} 輪。${trialTurns ? `已使用 ${trialTurns} 輪。` : ''}輸入會交由模型服務商處理。`}
         </p>
       </section>
 
-      {configuredProviders.length > 0 ? (
+      {personalConnection || configuredProviders.length > 0 ? (
         <details className="rounded-lg border border-zinc-700 px-3 py-2 text-sm">
           <summary className="cursor-pointer runner-disclosure">試用模型設定</summary>
           <div className="engine-select-group">
@@ -911,23 +943,33 @@ function RunnerSetupPanel({
             </select>
           </div>
           {hasAnyApiKey && (
-            <div className="sandbox-engine-row">
-              <div className="engine-select-group">
-                <label htmlFor="provider-select">服務商</label>
-                <select id="provider-select" className="input-base" value={selectedProvider}
-                  onChange={event => setSelectedProvider(event.target.value as AIProvider)}>
-                  {configuredProviders.map(provider => <option value={provider} key={provider}>{PROVIDER_LABELS[provider]}</option>)}
-                </select>
+            personalConnection ? (
+              <div className="mt-2 rounded-md border border-[var(--border)] bg-[var(--surface)] px-3 py-2">
+                <p className="text-xs font-semibold text-zinc-200">{personalConnection.endpointLabel}</p>
+                <p className="mt-1 break-all font-mono text-[11px] text-zinc-400">{personalConnection.model}</p>
+                <Link className="mt-2 inline-flex min-h-11 items-center text-xs font-semibold text-cyan-400" to="/settings">
+                  管理 API 連接
+                </Link>
               </div>
-              <div className="engine-select-group">
-                <label htmlFor="model-select">模型</label>
-                <select id="model-select" className="input-base" value={selectedModelId}
-                  onChange={event => setSelectedModelId(event.target.value)} disabled={!availableModels.length}>
-                  {availableModels.length === 0 && <option value="">暫無可用模型</option>}
-                  {availableModels.map(model => <option key={model.id} value={model.id}>{model.name}</option>)}
-                </select>
+            ) : (
+              <div className="sandbox-engine-row">
+                <div className="engine-select-group">
+                  <label htmlFor="provider-select">服務商</label>
+                  <select id="provider-select" className="input-base" value={selectedProvider}
+                    onChange={event => setSelectedProvider(event.target.value as AIProvider)}>
+                    {configuredProviders.map(provider => <option value={provider} key={provider}>{PROVIDER_LABELS[provider]}</option>)}
+                  </select>
+                </div>
+                <div className="engine-select-group">
+                  <label htmlFor="model-select">模型</label>
+                  <select id="model-select" className="input-base" value={selectedModelId}
+                    onChange={event => setSelectedModelId(event.target.value)} disabled={!availableModels.length}>
+                    {availableModels.length === 0 && <option value="">暫無可用模型</option>}
+                    {availableModels.map(model => <option key={model.id} value={model.id}>{model.name}</option>)}
+                  </select>
+                </div>
               </div>
-            </div>
+            )
           )}
         </details>
       ) : <Link className="runner-settings-link" to="/settings">設定個人 API Key</Link>}

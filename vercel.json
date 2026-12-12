@@ -170,6 +170,9 @@
     "api/ai-test.ts": {
       "maxDuration": 60
     },
+    "api/ai-connection-test.ts": {
+      "maxDuration": 30
+    },
     "api/admin/platform-config.ts": {
       "maxDuration": 30
     }

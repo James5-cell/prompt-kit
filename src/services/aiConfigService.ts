@@ -45,15 +45,9 @@ export const DEFAULT_AI_CONFIG: AIProviderConfig[] = [
     id: 'nvidia',
     name: 'NVIDIA Build',
     models: [
-      { id: 'meta/llama-3.2-11b-vision-instruct', name: 'Llama 3.2 11B Vision Instruct' },
-      { id: 'meta/llama-3.2-90b-vision-instruct', name: 'Llama 3.2 90B Vision Instruct' },
-      { id: 'meta/llama-3.3-70b-instruct', name: 'Llama 3.3 70B Instruct' },
-      { id: 'meta/llama-3.1-70b-instruct', name: 'Llama 3.1 70B Instruct' },
-      { id: 'meta/llama-3.1-8b-instruct', name: 'Llama 3.1 8B Instruct' },
-      { id: 'mistralai/mixtral-8x22b-instruct-v0.1', name: 'Mixtral 8x22B Instruct' },
-      { id: 'mistralai/mistral-large-2-instruct', name: 'Mistral Large 2 Instruct' },
-      { id: 'nvidia/nemotron-4-340b-instruct', name: 'Nemotron-4 340B Instruct' },
-      { id: 'google/gemma-2-27b-it', name: 'Gemma 2 27B IT' },
+      { id: 'nvidia/nemotron-3.5-lightning-30b-a3b', name: 'Nemotron 3.5 Lightning 30B' },
+      { id: 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning', name: 'Nemotron 3 Nano Omni 30B' },
+      { id: 'nvidia/nemotron-3-ultra-550b-a55b', name: 'Nemotron 3 Ultra 550B' },
     ],
   },
   {

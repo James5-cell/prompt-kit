@@ -13,7 +13,7 @@ export type ExecuteChatOptions = {
   messages: ChatMessageItem[];
 } & (
   | { mode: 'trial'; requestId: string; trialId?: string; onTrialId: (id: string) => void }
-  | { mode: 'byok'; provider: string; model: string; apiKey: string }
+  | { mode: 'byok'; provider: string; endpointId?: string; model: string; apiKey: string }
 );
 
 export type PromptRunResult = {
@@ -110,7 +110,12 @@ export async function executeChatStream(
       mode: input.mode,
       ...(input.mode === 'trial'
         ? { requestId: input.requestId, trialId: input.trialId }
-        : { provider: input.provider, model: input.model, apiKey: input.apiKey }),
+        : {
+            provider: input.provider,
+            endpointId: input.endpointId,
+            model: input.model,
+            apiKey: input.apiKey,
+          }),
     }),
   });
 

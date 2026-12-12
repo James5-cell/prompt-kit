@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { buildTrialSystem, fillTrialVariables, getTrialInputLimit, trialBudgetError, TRIAL_OUTPUT_TOKENS } from '../src/utils/trialBudget.js';
 import { isPublicPrompt } from '../src/utils/promptVisibility.js';
 import { FALLBACK_CONFIG } from '../src/config/aiModels.js';
+import { getAIEndpointPreset } from '../src/config/aiEndpoints.js';
 import { AI_PROVIDERS, getPlatformApiKey, isPlatformModel, normalizeProviderKey, resolveAIModel } from './_lib/ai/providerFactory.js';
 import { reserveTrialTurn, TRIAL_TURN_LIMIT } from './_lib/ai/trialQuota.js';
 import { getPlatformConfig, initDb, verifyFirebaseToken } from './_lib/db.js';
@@ -32,6 +33,7 @@ const chatRequest = z.discriminatedUnion('mode', [
     ...common,
     mode: z.literal('byok'),
     provider: providerSchema,
+    endpointId: z.string().min(1).max(64).optional(),
     model: z.string().regex(/^[A-Za-z0-9_./:-]{1,160}$/),
     apiKey: z.string().max(1024).transform(normalizeProviderKey).pipe(z.string().regex(/^[!-~]+$/)),
   }).strict(),
@@ -41,6 +43,20 @@ function errorResponse(status: number, error: string) {
   return Response.json({ error }, { status, headers: { 'Cache-Control': 'no-store' } });
 }
 
+function providerFailureMessage(error: unknown): string {
+  const message = error instanceof Error ? error.message : '';
+  if (/401|unauthorized|invalid api key|incorrect api key/i.test(message)) {
+    return 'API Key 无效，或当前账号没有使用这个 Model 的权限。请在模型设置中检查密钥。';
+  }
+  if (/404|not found|end of life|no longer available|model.*unavailable|410/i.test(message)) {
+    return '所选 Model 已下架或当前账号无法使用，请更换 Model 后重试。';
+  }
+  if (/429|rate limit|quota/i.test(message)) {
+    return '模型请求频率或额度已达上限，请稍后再试。';
+  }
+  return '模型暂时无法完成试用，请稍后重试。';
+}
+
 function streamReply(
   result: ReturnType<typeof streamText>,
   provider: string,
@@ -48,6 +64,7 @@ function streamReply(
   start: number,
   abort: AbortController,
   recordRun: () => Promise<unknown>,
+  getProviderError: () => unknown,
   trialId?: string,
 ) {
   const encoder = new TextEncoder();
@@ -64,15 +81,15 @@ function streamReply(
       const finishReason = await result.finishReason;
       if (abort.signal.aborted) return;
       if (finishReason === 'error') {
-        yield { error: '模型暂时无法完成试用，请稍后重试。' };
+        yield { error: providerFailureMessage(getProviderError()) };
         return;
       }
       if (hasText) {
         await recordRun().catch(() => console.warn('[ai-test] Usage counter update failed.'));
       }
       yield { metadata: { latencyMs: Date.now() - start, providerUsed: provider, modelUsed: model, finishReason } };
-    } catch {
-      if (!abort.signal.aborted) yield { error: '模型暂时无法完成试用，请稍后重试。' };
+    } catch (error) {
+      if (!abort.signal.aborted) yield { error: providerFailureMessage(error) };
     }
   }
 
@@ -155,7 +172,18 @@ export default {
       const apiKey = input.mode === 'byok' ? input.apiKey : getPlatformApiKey(provider);
       if (!apiKey) return errorResponse(503, '平台试用暂未配置模型凭证。');
 
-      const languageModel = resolveAIModel({ provider, model, apiKey });
+      const endpoint = input.mode === 'byok' && input.endpointId
+        ? getAIEndpointPreset(input.endpointId)
+        : undefined;
+      if (input.mode === 'byok' && input.endpointId && (!endpoint || endpoint.provider !== provider)) {
+        return errorResponse(400, 'API URL 与模型服务商不匹配，请重新选择。');
+      }
+      const languageModel = resolveAIModel({
+        provider,
+        model,
+        apiKey,
+        baseUrl: endpoint?.url,
+      });
       if (request.signal.aborted) return errorResponse(408, '请求已取消。');
       let trialId: string | undefined;
       if (input.mode === 'trial') {
@@ -183,6 +211,7 @@ export default {
       const abort = new AbortController();
       if (request.signal.aborted) return errorResponse(408, '请求已取消。');
       const start = Date.now();
+      let providerError: unknown;
       const result = streamText({
         model: languageModel,
         system,
@@ -190,12 +219,15 @@ export default {
         maxOutputTokens: TRIAL_OUTPUT_TOKENS,
         maxRetries: 0,
         abortSignal: AbortSignal.any([request.signal, abort.signal]),
-        onError: () => {},
+        onError: (error) => {
+          providerError = error;
+          console.warn('[ai-test] Provider stream failed.', { provider, model, error });
+        },
       });
       return streamReply(result, provider, model, start, abort, () => promptDoc.update({
         usageCount: FieldValue.increment(1),
         lastUsedAt: FieldValue.serverTimestamp(),
-      }), trialId);
+      }), () => providerError, trialId);
     } catch {
       console.warn('[ai-test] Request could not reach the provider.');
       return errorResponse(503, '试用服务暂不可用，请稍后重试。');

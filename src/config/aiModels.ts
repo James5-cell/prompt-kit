@@ -26,17 +26,9 @@ export const SUPPORTED_MODELS: AIModelConfig[] = [
   { id: 'gpt-3.5-turbo', name: 'GPT-3.5 Turbo', provider: 'openai' },
   
   // NVIDIA Models
-  { id: 'meta/llama-3.2-11b-vision-instruct', name: 'Llama 3.2 11B Vision Instruct', provider: 'nvidia' },
-  { id: 'meta/llama-3.2-90b-vision-instruct', name: 'Llama 3.2 90B Vision Instruct', provider: 'nvidia' },
-  { id: 'meta/llama-3.1-70b-instruct', name: 'Llama 3.1 70B Instruct', provider: 'nvidia' },
-  { id: 'meta/llama-3.1-8b-instruct', name: 'Llama 3.1 8B Instruct', provider: 'nvidia' },
-  { id: 'meta/llama-3.3-70b-instruct', name: 'Llama 3.3 70B Instruct', provider: 'nvidia' },
-  { id: 'mistralai/mistral-7b-instruct-v0.2', name: 'Mistral 7B Instruct v0.2', provider: 'nvidia' },
-  { id: 'mistralai/mixtral-8x7b-instruct-v0.1', name: 'Mixtral 8x7B Instruct v0.1', provider: 'nvidia' },
-  { id: 'nvidia/llama-2-70b-chat', name: 'Llama 2 70B Chat', provider: 'nvidia' },
-  { id: 'nvidia/mistral-7b-instruct', name: 'Mistral 7B Instruct', provider: 'nvidia' },
-  { id: 'nvidia/mixtral-8x7b-instruct', name: 'Mixtral 8x7B Instruct', provider: 'nvidia' },
-  { id: 'nvidia/llama-3.1-nemotron-70b-instruct', name: 'Llama 3.1 Nemotron 70B Instruct', provider: 'nvidia' },
+  { id: 'nvidia/nemotron-3.5-lightning-30b-a3b', name: 'Nemotron 3.5 Lightning 30B', provider: 'nvidia' },
+  { id: 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning', name: 'Nemotron 3 Nano Omni 30B', provider: 'nvidia' },
+  { id: 'nvidia/nemotron-3-ultra-550b-a55b', name: 'Nemotron 3 Ultra 550B', provider: 'nvidia' },
   
   // Anthropic Models
   { id: 'claude-3-5-sonnet-latest', name: 'Claude 3.5 Sonnet', provider: 'anthropic' },
@@ -54,6 +46,6 @@ export const SUPPORTED_MODELS: AIModelConfig[] = [
 ];
 
 export const FALLBACK_CONFIG = {
-  defaultProvider: 'gemini',
-  defaultModel: 'gemini-flash-latest',
+  defaultProvider: 'nvidia',
+  defaultModel: 'nvidia/nemotron-3.5-lightning-30b-a3b',
 };
