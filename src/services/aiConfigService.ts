@@ -43,6 +43,7 @@ export const DEFAULT_AI_CONFIG: AIProviderConfig[] = [
     id: 'nvidia',
     name: 'NVIDIA Build',
     models: [
+      { id: 'minimaxai/minimax-m3.1-flash', name: 'MiniMax M3.1 Flash' },
       { id: 'nvidia/nemotron-3.5-lightning-30b-a3b', name: 'Nemotron 3.5 Lightning 30B' },
       { id: 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning', name: 'Nemotron 3 Nano Omni 30B' },
       { id: 'nvidia/nemotron-3-ultra-550b-a55b', name: 'Nemotron 3 Ultra 550B' },

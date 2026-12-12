@@ -25,6 +25,7 @@ export const SUPPORTED_MODELS: AIModelConfig[] = [
   { id: 'gpt-6.1-terra', name: 'GPT-6.1 Terra', provider: 'openai' },
   
   // NVIDIA Models
+  { id: 'minimaxai/minimax-m3.1-flash', name: 'MiniMax M3.1 Flash', provider: 'nvidia' },
   { id: 'nvidia/nemotron-3.5-lightning-30b-a3b', name: 'Nemotron 3.5 Lightning 30B', provider: 'nvidia' },
   { id: 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning', name: 'Nemotron 3 Nano Omni 30B', provider: 'nvidia' },
   { id: 'nvidia/nemotron-3-ultra-550b-a55b', name: 'Nemotron 3 Ultra 550B', provider: 'nvidia' },
@@ -46,5 +47,5 @@ export const SUPPORTED_MODELS: AIModelConfig[] = [
 
 export const FALLBACK_CONFIG = {
   defaultProvider: 'nvidia',
-  defaultModel: 'nvidia/nemotron-3.5-lightning-30b-a3b',
+  defaultModel: 'minimaxai/minimax-m3.1-flash',
 };

@@ -23,15 +23,10 @@ export class NVIDIAProvider implements IAIProvider {
 
   getAvailableModels(): string[] {
     return [
-      'meta/llama-3.1-70b-instruct',
-      'meta/llama-3.1-8b-instruct',
-      'meta/llama-3.3-70b-instruct',
-      'mistralai/mistral-7b-instruct-v0.2',
-      'mistralai/mixtral-8x7b-instruct-v0.1',
-      'nvidia/llama-2-70b-chat',
-      'nvidia/mistral-7b-instruct',
-      'nvidia/mixtral-8x7b-instruct',
-      'nvidia/llama-3.1-nemotron-70b-instruct',
+      'minimaxai/minimax-m3.1-flash',
+      'nvidia/nemotron-3.5-lightning-30b-a3b',
+      'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning',
+      'nvidia/nemotron-3-ultra-550b-a55b',
     ];
   }
 

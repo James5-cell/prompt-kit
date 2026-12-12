@@ -48,6 +48,7 @@ export const AI_ENDPOINT_PRESETS: AIEndpointPreset[] = [
     url: 'https://integrate.api.nvidia.com/v1',
     provider: 'openai',
     models: [
+      'minimaxai/minimax-m3.1-flash',
       'nvidia/nemotron-3.5-lightning-30b-a3b',
       'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning',
       'nvidia/nemotron-3-ultra-550b-a55b',
