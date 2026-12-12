@@ -41,7 +41,7 @@ function ConditionalLayout({ children }: { children: React.ReactNode }) {
 function AppShell() {
   const location = useLocation();
   const [showMascot, setShowMascot] = useState(false);
-  const hideMascot = location.pathname === '/settings';
+  const hideMascot = location.pathname === '/settings' || location.pathname.startsWith('/p/');
 
   useEffect(() => {
     void db.init().catch(() => {});

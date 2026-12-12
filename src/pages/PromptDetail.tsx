@@ -6,7 +6,14 @@ import {
 } from '../utils/promptDisplay';
 import { getPromptCategoryMeta } from '../config/categoryMeta';
 import { resolveReturnTo } from '../utils/returnTo';
-import { memo, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  memo,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type MouseEvent as ReactMouseEvent,
+} from 'react';
 import { useLocation, useNavigate, useParams, Link } from 'react-router-dom';
 import { Icon as RiIcon } from '@iconify/react';
 import { ICON_SIZE } from '../config/iconSizes';
@@ -47,7 +54,9 @@ export default function PromptDetail() {
   const [subscriptionKey, setSubscriptionKey] = useState(0);
   const moreButtonRef = useRef<HTMLButtonElement>(null);
   const topbarRef = useRef<HTMLDivElement>(null);
-  const trialActionRef = useRef<HTMLAnchorElement>(null);
+  const trialActionRef = useRef<HTMLAnchorElement | HTMLButtonElement>(null);
+  const variableFillerRef = useRef<HTMLElement>(null);
+  const contentRef = useRef<HTMLPreElement>(null);
   const mainContentRef = useRef<HTMLElement>(null);
 
   // Back destination: validated local list path from the navigating link,
@@ -155,19 +164,34 @@ export default function PromptDetail() {
     }
   }
 
+  function focusPromptContent() {
+    const node = contentRef.current;
+    if (!node) return;
+    node.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    node.focus({ preventScroll: true });
+    const selection = window.getSelection();
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    selection?.removeAllRanges();
+    selection?.addRange(range);
+  }
+
   const content = prompt?.content ?? '';
   const promptVariables = useMemo(() => extractPromptVariableTokens(content), [content]);
   const filledContent = useMemo(() => fillPromptVariables(content, variableValues), [content, variableValues]);
   const summary = prompt?.summary ?? '';
-  const summaryParts = useMemo(() => splitPromptSummary(summary), [summary]);
+  const summaryParts = useMemo(
+    () => splitPromptSummary(summary, prompt?.title ?? ''),
+    [prompt?.title, summary],
+  );
 
   // ── Loading state ──────────────────────────────────────────
   if (isLoading || (prompt !== null && prompt.id !== id)) {
-    return <div className="detail-loading" role="status">正在读取指令…</div>;
+    return <div className="detail-loading" role="status">正在讀取指令…</div>;
   }
 
   if (loadError) {
-    return <div className="detail-not-found" role="alert"><h2>读取失败</h2><p>请检查网络连接，然后重试。</p><button className="detail-not-found-link" onClick={() => setSubscriptionKey(key => key + 1)}>重新读取</button><Link to={returnTo} className="detail-not-found-link">返回指令库</Link></div>;
+    return <div className="detail-not-found" role="alert"><h2>讀取失敗</h2><p>請檢查網路連線，然後重試。</p><button className="detail-not-found-link" onClick={() => setSubscriptionKey(key => key + 1)}>重新讀取</button><Link to={returnTo} className="detail-not-found-link">返回指令庫</Link></div>;
   }
 
   // ── Not found or not published ─────────────────────────────
@@ -177,10 +201,10 @@ export default function PromptDetail() {
         <div className="detail-not-found-icon">
           <RiIcon icon="ri:search-eye-line" width={ICON_SIZE.xxl} height={ICON_SIZE.xxl} style={{ opacity: 0.5 }} />
         </div>
-        <h2>指令暂不可用</h2>
-        <p>这条指令不存在，或尚未公开发布。</p>
+        <h2>指令暫不可用</h2>
+        <p>這條指令不存在，或尚未公開發布。</p>
         <Link to={returnTo} className="detail-not-found-link">
-          ← 返回指令库
+          ← 返回指令庫
         </Link>
       </div>
     );
@@ -190,17 +214,70 @@ export default function PromptDetail() {
   const categoryMeta = getPromptCategoryMeta(prompt.category);
   const filledVariableCount = promptVariables.filter(variable => variableValues[variable.token]?.trim()).length;
   const hasAnyVariableValue = filledVariableCount > 0;
+  const remainingVariableCount = promptVariables.length - filledVariableCount;
+  const variablesReady = promptVariables.length === 0 || remainingVariableCount === 0;
   const trialState = { returnTo, prefillText: variableValues['{{input}}'] || '', templateVariables: Object.fromEntries(Object.entries(variableValues).filter(([key, value]) => key !== '{{input}}' && value.trim())) };
   const isLongPrompt = prompt.content.length > 1800 || prompt.content.split('\n').length > 32;
+  const copyActionLabel = promptVariables.length === 0
+    ? '複製指令'
+    : variablesReady
+      ? '複製成品指令'
+      : hasAnyVariableValue
+        ? '複製目前內容'
+        : '複製模板';
+  const copyActionLabelMobile = promptVariables.length === 0
+    ? '複製指令'
+    : variablesReady
+      ? '複製成品'
+      : hasAnyVariableValue
+        ? '複製目前'
+        : '複製模板';
+  const trialCtaLabel = promptVariables.length === 0
+    ? usagePlan.needsText ? '填寫文字並試用' : '開始線上試用'
+    : variablesReady
+      ? '用已填內容試用'
+      : hasAnyVariableValue
+        ? `繼續填寫 ${filledVariableCount}/${promptVariables.length}`
+        : `填寫 ${remainingVariableCount} 個變數`;
+
+  function focusVariableFields() {
+    const section = variableFillerRef.current;
+    if (!section) return;
+    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    section.scrollIntoView({
+      behavior: reduceMotion ? 'auto' : 'smooth',
+      block: 'center',
+    });
+    const inputs = Array.from(section.querySelectorAll<HTMLInputElement>('input'));
+    const firstEmptyInput = inputs.find(input => !input.value.trim()) ?? inputs[0];
+    firstEmptyInput?.focus({ preventScroll: true });
+  }
+
+  function handleTrialEntry(event: ReactMouseEvent<HTMLAnchorElement>) {
+    if (!variablesReady) {
+      event.preventDefault();
+      focusVariableFields();
+      return;
+    }
+    if (!userEmail) {
+      event.preventDefault();
+      setIsLoginModalOpen(true);
+    }
+  }
 
   // ── Render published prompt ────────────────────────────────
   return (
     <div className="prompt-detail">
       <p className="sr-only" role="status" aria-atomic="true">{copied ? '已複製指令。' : ''}</p>
-      {copyError && <p role="alert" className="detail-copy-error">复制失败，请手动选择并复制指令内容。</p>}
+      {copyError && (
+        <div role="alert" className="detail-copy-error">
+          <span>複製失敗，請手動選取指令正文。</span>
+          <button type="button" onClick={focusPromptContent}>選取正文</button>
+        </div>
+      )}
       <SEOHead
         title={prompt.title}
-        description={prompt.summary || '查看这条公开指令的使用方式、输入要求和示例。'}
+        description={prompt.summary || '查看這條公開指令的使用方式、輸入要求和示例。'}
         keywords={[prompt.title, categoryMeta.label, ...(prompt.tagNames ?? []), 'Prompt Kit', 'AI Prompt'].join(', ')}
         canonical={`https://www.205011.xyz/p/${prompt.id}`}
         ogType="article"
@@ -213,7 +290,7 @@ export default function PromptDetail() {
               '@id': `https://www.205011.xyz/p/${prompt.id}#article`,
               'url': `https://www.205011.xyz/p/${prompt.id}`,
               'headline': prompt.title,
-              'description': prompt.summary || '查看这条公开指令的使用方式、输入要求和示例。',
+              'description': prompt.summary || '查看這條公開指令的使用方式、輸入要求和示例。',
               'inLanguage': prompt.language === 'english' ? 'en' : 'zh-Hant',
               'author': {
                 '@type': 'Person',
@@ -273,11 +350,11 @@ export default function PromptDetail() {
       />
       {/* ── Topbar ─────────────────────────────────────────── */}
       <div className="detail-topbar" ref={topbarRef}>
-        <Link to={returnTo} className="detail-back-btn" aria-label="返回指令库">
+        <Link to={returnTo} className="detail-back-btn" aria-label="返回指令庫">
           <span className="back-icon">
             <RiIcon icon="ri:arrow-left-s-line" width={ICON_SIZE.sm} height={ICON_SIZE.sm} />
           </span>
-          <span className="back-btn-desktop">返回指令库</span>
+          <span className="back-btn-desktop">返回指令庫</span>
           <span className="back-btn-mobile">返回</span>
         </Link>
         <Link to="/prompts" className="detail-topbar-brand">
@@ -294,10 +371,10 @@ export default function PromptDetail() {
               <span className="btn-dual-icon">
                 <RiIcon icon="ri:edit-line" className="icon-line" width={ICON_SIZE.sm} height={ICON_SIZE.sm} />
                 <RiIcon icon="ri:edit-fill" className="icon-fill" width={ICON_SIZE.sm} height={ICON_SIZE.sm} />
-              </span> 编辑
+              </span> 編輯
             </Link>
           )}
-          {canTryPrompt(prompt) && (
+          {trialAvailable && (
             <Link
               to={`/prompts/${prompt.id}/run`}
               className="detail-action-btn detail-action-test"
@@ -312,29 +389,29 @@ export default function PromptDetail() {
               <span className="btn-dual-icon">
                 <RiIcon icon="ri:play-circle-line" className="icon-line" width={ICON_SIZE.sm} height={ICON_SIZE.sm} />
                 <RiIcon icon="ri:play-circle-fill" className="icon-fill" width={ICON_SIZE.sm} height={ICON_SIZE.sm} />
-              </span> 在线试用
+              </span> 線上試用
             </Link>
           )}
           <button
-            className={`detail-copy-btn ${copied ? 'copied' : ''}`}
+            className={`detail-copy-btn ${copied ? 'copied' : ''} ${trialAvailable ? 'detail-copy-btn-secondary' : ''}`}
             onClick={handleCopy}
-            aria-label={copied ? '已复制成品指令' : hasAnyVariableValue ? '复制成品指令' : '复制指令'}
+            aria-label={copied ? '已複製指令' : copyActionLabel}
           >
             {copied
-              ? <><RiIcon icon="ri:checkbox-circle-fill" width={ICON_SIZE.sm} height={ICON_SIZE.sm} /> 已复制</>
+              ? <><RiIcon icon="ri:checkbox-circle-fill" width={ICON_SIZE.sm} height={ICON_SIZE.sm} /> 已複製</>
               : <><span className="btn-dual-icon">
                   <RiIcon icon="ri:clipboard-line" className="icon-line" width={ICON_SIZE.sm} height={ICON_SIZE.sm} />
                   <RiIcon icon="ri:clipboard-fill" className="icon-fill" width={ICON_SIZE.sm} height={ICON_SIZE.sm} />
-                </span> {hasAnyVariableValue ? '复制成品指令' : '复制指令'}</>}
+                </span> {copyActionLabel}</>}
           </button>
         </div>
 
         {/* Mobile Topbar Actions */}
         <div className="detail-topbar-actions mobile-only">
           <button
-            className={`detail-copy-btn ${copied ? 'copied' : ''}`}
+            className={`detail-copy-btn ${copied ? 'copied' : ''} ${trialAvailable ? 'detail-copy-btn-secondary' : ''}`}
             onClick={handleCopy}
-            aria-label={copied ? '已复制成品指令' : hasAnyVariableValue ? '复制成品指令' : '复制指令'}
+            aria-label={copied ? '已複製指令' : copyActionLabel}
           >
             {copied
               ? <RiIcon icon="ri:checkbox-circle-fill" width={ICON_SIZE.sm} height={ICON_SIZE.sm} />
@@ -343,11 +420,11 @@ export default function PromptDetail() {
                   <RiIcon icon="ri:clipboard-fill" className="icon-fill" width={ICON_SIZE.sm} height={ICON_SIZE.sm} />
                 </span>}
             <span className="mobile-btn-label">
-              {copied ? '已复制' : hasAnyVariableValue ? '复制成品' : '复制指令'}
+              {copied ? '已複製' : copyActionLabelMobile}
             </span>
           </button>
           
-          {(isAdmin || canTryPrompt(prompt)) && <div className="mobile-dropdown-wrapper" onBlur={event => {
+          {(isAdmin || trialAvailable) && <div className="mobile-dropdown-wrapper" onBlur={event => {
             if (!event.currentTarget.contains(event.relatedTarget)) setIsMenuOpen(false);
           }}>
             <button
@@ -375,10 +452,10 @@ export default function PromptDetail() {
                       <span className="btn-dual-icon">
                         <RiIcon icon="ri:edit-line" className="icon-line" width={ICON_SIZE.sm} height={ICON_SIZE.sm} />
                         <RiIcon icon="ri:edit-fill" className="icon-fill" width={ICON_SIZE.sm} height={ICON_SIZE.sm} />
-                      </span> 编辑指令
+                      </span> 編輯指令
                     </Link>
                   )}
-                  {canTryPrompt(prompt) && (
+                  {trialAvailable && (
                     <Link
                       to={`/prompts/${prompt.id}/run`}
                       className="mobile-dropdown-item"
@@ -395,7 +472,7 @@ export default function PromptDetail() {
                       <span className="btn-dual-icon">
                         <RiIcon icon="ri:play-circle-line" className="icon-line" width={ICON_SIZE.sm} height={ICON_SIZE.sm} />
                         <RiIcon icon="ri:play-circle-fill" className="icon-fill" width={ICON_SIZE.sm} height={ICON_SIZE.sm} />
-                      </span> 在线试用
+                      </span> 線上試用
                     </Link>
                   )}
             </div>
@@ -420,6 +497,67 @@ export default function PromptDetail() {
               <PromptMarkdown>{summaryParts.core}</PromptMarkdown>
             </div>
           )}
+
+          {summaryParts.benefits.length > 0 && (
+            <div className="detail-summary-benefits">
+              <h2>{summaryParts.benefitsTitle}</h2>
+              <ul>
+                {summaryParts.benefits.map(benefit => (
+                  <li key={benefit}>
+                    <PromptMarkdown>{benefit}</PromptMarkdown>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          {/* ── Tags ───────────────────────────────────────── */}
+          {prompt.tagNames && prompt.tagNames.length > 0 && (
+            <div className="detail-tags" aria-label="指令標籤">
+              {prompt.tagNames.map(tag => (
+                <Link
+                  key={tag}
+                  to={`/prompts?tags=${encodeURIComponent(tag)}`}
+                  className="detail-tag"
+                  aria-label={`查看「${tag}」標籤的指令`}
+                >
+                  {tag}
+                </Link>
+              ))}
+            </div>
+          )}
+
+          {/* ── Meta row ───────────────────────────────────── */}
+          <div className="detail-meta">
+            {prompt.category && (
+              <Link
+                to={`/prompts?category=${encodeURIComponent(prompt.category)}`}
+                className="detail-meta-item detail-meta-link"
+              >
+                <span className="meta-icon"><RiIcon icon="ri:folder-line" width={ICON_SIZE.sm} height={ICON_SIZE.sm} /></span>
+                {categoryMeta.label}
+              </Link>
+            )}
+            {prompt.language && (
+              <span className="detail-meta-item">
+                <span className="meta-icon"><RiIcon icon="ri:earth-line" width={ICON_SIZE.sm} height={ICON_SIZE.sm} /></span>
+                {prompt.language}
+              </span>
+            )}
+            {prompt.updatedAt && (
+              <span className="detail-meta-item">
+                <span className="meta-icon"><RiIcon icon="ri:calendar-line" width={ICON_SIZE.sm} height={ICON_SIZE.sm} /></span>
+                更新於 {new Date(prompt.updatedAt).toLocaleDateString()}
+              </span>
+            )}
+            {prompt.usageCount !== undefined && prompt.usageCount > 0 && (
+              <span className="detail-meta-item">
+                <span className="meta-icon"><RiIcon icon="ri:bar-chart-box-line" width={ICON_SIZE.sm} height={ICON_SIZE.sm} /></span>
+                使用 {prompt.usageCount} 次
+              </span>
+            )}
+          </div>
+
           {summaryParts.variableGuide && (
             <div className="detail-variable-guide">
               <button
@@ -430,8 +568,8 @@ export default function PromptDetail() {
                 onClick={() => setIsVariableGuideExpanded(expanded => !expanded)}
               >
                 <span>
-                  <strong>变量替换与填写示例</strong>
-                  <small>英文原文与占位符示例</small>
+                  <strong>變數替換與填寫示例</strong>
+                  <small>查看原文中的占位符用法</small>
                 </span>
                 <RiIcon
                   icon={isVariableGuideExpanded ? 'ri:arrow-up-s-line' : 'ri:arrow-down-s-line'}
@@ -448,40 +586,45 @@ export default function PromptDetail() {
           )}
 
           {/* Trial-aware usage panel. External-only prompts keep the page focused on copy + details. */}
-          {canTryPrompt(prompt) && (
+          {trialAvailable && (
             <div className="detail-use-guide">
               <div className="detail-use-copy">
-                <span className="detail-use-kicker">使用方式</span>
                 <h2>{usagePlan.title}</h2>
                 <p>{usagePlan.summary}</p>
               </div>
               <div className="detail-primary-cta">
-                <Link
-                  ref={trialActionRef}
-                  to={`/prompts/${prompt.id}/run`}
-                  state={trialState}
-                  className="detail-secondary-cta"
-                  onClick={(e) => {
-                    if (!userEmail) {
-                      e.preventDefault();
-                      setIsLoginModalOpen(true);
-                    }
-                  }}
-                >
-                  {hasAnyVariableValue ? '用已填內容試用' : '填寫文字並試用'}
-                </Link>
+                {variablesReady ? (
+                  <Link
+                    ref={node => { trialActionRef.current = node; }}
+                    to={`/prompts/${prompt.id}/run`}
+                    state={trialState}
+                    className="detail-primary-action"
+                    onClick={handleTrialEntry}
+                  >
+                    {trialCtaLabel}
+                  </Link>
+                ) : (
+                  <button
+                    ref={node => { trialActionRef.current = node; }}
+                    type="button"
+                    className="detail-primary-action"
+                    onClick={focusVariableFields}
+                  >
+                    {trialCtaLabel}
+                  </button>
+                )}
               </div>
               {usagePlan.needsPreparation && (
                 <div className="detail-use-requirements">
                   {usagePlan.hasVariables && (
                     <p>
-                      <strong>先替换变量：</strong>
+                      <strong>{variablesReady ? '已填變數：' : '待填變數：'}</strong>
                       {usagePlan.variables.slice(0, 6).map(variable => <code key={variable}>{variable}</code>)}
-                      {usagePlan.variables.length > 6 && <span>等 {usagePlan.variables.length} 项</span>}
+                      {usagePlan.variables.length > 6 && <span>等 {usagePlan.variables.length} 項</span>}
                     </p>
                   )}
                   {(usagePlan.needsText || prompt.inputHint) && (
-                    <p><strong>{usagePlan.needsText ? '需要文本：' : '输入要求：'}</strong>{prompt.inputHint || '补充要处理的正文。'}</p>
+                    <p><strong>{usagePlan.needsText ? '需要文字：' : '輸入要求：'}</strong>{prompt.inputHint || '補充要處理的正文。'}</p>
                   )}
                 </div>
               )}
@@ -489,116 +632,69 @@ export default function PromptDetail() {
           )}
 
           {promptVariables.length > 0 && (
-            <section className="detail-variable-filler" aria-labelledby="variable-filler-title">
+            <section
+              ref={variableFillerRef}
+              className="detail-variable-filler"
+              aria-labelledby="variable-filler-title"
+            >
               <div className="detail-variable-filler-head">
                 <div>
-                  <span className="detail-use-kicker">快速填写变量</span>
-                  <h2 id="variable-filler-title">填完即可复制成品</h2>
+                  <h2 id="variable-filler-title">填寫變數</h2>
                 </div>
-                <span className="detail-variable-progress">
-                  已填写 {filledVariableCount}/{promptVariables.length}
+                <span
+                  className={`detail-variable-progress ${variablesReady ? 'is-ready' : ''}`}
+                  aria-live="polite"
+                >
+                  {variablesReady
+                    ? '已準備完成'
+                    : `已填寫 ${filledVariableCount}/${promptVariables.length}`}
                 </span>
               </div>
               <p className="detail-variable-filler-desc">
-                填写后会实时替换下方预览和复制内容；留空时仍复制原模板。
+                填寫後會即時替換下方預覽與複製內容。變數填完後，操作會切換為「複製成品指令」。
               </p>
               <div className="detail-variable-fields">
-                {promptVariables.map((variable, index) => (
+                {promptVariables.map(variable => (
                   <label key={variable.token} className="detail-variable-field">
                     <span>
                       <strong>{variable.name}</strong>
-                      <code>{variable.token}</code>
                     </span>
                     <input
                       type="text"
                       value={variableValues[variable.token] ?? ''}
-                      placeholder={`填写${variable.name}`}
-                      aria-label={`填写变量 ${variable.name}`}
+                      placeholder="輸入替換內容"
+                      aria-label={`填寫變數 ${variable.name}`}
+                      aria-required="true"
                       autoComplete="off"
                       onChange={(event) => {
                         const value = event.target.value;
                         setVariableValues(current => ({ ...current, [variable.token]: value }));
                       }}
                     />
-                    <span className="detail-variable-index" aria-hidden="true">
-                      {String(index + 1).padStart(2, '0')}
-                    </span>
                   </label>
                 ))}
               </div>
               <div className="detail-variable-preview">
                 <div className="detail-variable-preview-head">
-                  <span>实时预览</span>
-                  <button type="button" aria-expanded={isPreviewExpanded} onClick={() => setIsPreviewExpanded(value => !value)}>{isPreviewExpanded ? '收起预览' : '查看完整预览'}</button>
-                  {hasAnyVariableValue && (
-                    <button
-                      type="button"
-                      onClick={() => setVariableValues({})}
-                    >
-                      清空填写
+                  <span>即時預覽</span>
+                  <div className="detail-variable-preview-actions">
+                    <button type="button" aria-expanded={isPreviewExpanded} onClick={() => setIsPreviewExpanded(value => !value)}>
+                      {isPreviewExpanded ? '收起預覽' : '展開預覽'}
                     </button>
-                  )}
+                    {hasAnyVariableValue && (
+                      <button
+                        type="button"
+                        onClick={() => setVariableValues({})}
+                      >
+                        清空填寫
+                      </button>
+                    )}
+                  </div>
                 </div>
                 <pre className={isPreviewExpanded ? 'is-expanded' : ''}>{filledContent}</pre>
               </div>
-              <div className="detail-variable-actions">
-                {canTryPrompt(prompt) && (
-                  <Link
-                    to={`/prompts/${prompt.id}/run`}
-                    state={trialState}
-                    className="detail-secondary-cta"
-                    onClick={(event) => {
-                      if (!userEmail) {
-                        event.preventDefault();
-                        setIsLoginModalOpen(true);
-                      }
-                    }}
-                  >
-                    将填写内容带入试用
-                  </Link>
-                )}
-              </div>
             </section>
           )}
-
-          {/* ── Tags ───────────────────────────────────────── */}
-          {prompt.tagNames && prompt.tagNames.length > 0 && (
-            <div className="detail-tags">
-              {prompt.tagNames.map((tag, idx) => (
-                <span key={`tag-${idx}`} className="detail-tag">
-                  {tag}
-                </span>
-              ))}
-            </div>
-          )}
-
-          {/* ── Meta row ───────────────────────────────────── */}
-          <div className="detail-meta">
-            {prompt.category && (
-              <span className="detail-meta-item">
-                <span className="meta-icon"><RiIcon icon="ri:folder-line" width={ICON_SIZE.sm} height={ICON_SIZE.sm} /></span>
-                {categoryMeta.label}
-              </span>
-            )}
-            {prompt.language && (
-              <span className="detail-meta-item">
-                <span className="meta-icon"><RiIcon icon="ri:earth-line" width={ICON_SIZE.sm} height={ICON_SIZE.sm} /></span>
-                {prompt.language}
-              </span>
-            )}
-            {prompt.updatedAt && (
-              <span className="detail-meta-item">
-                <span className="meta-icon"><RiIcon icon="ri:calendar-line" width={ICON_SIZE.sm} height={ICON_SIZE.sm} /></span>
-                更新于 {new Date(prompt.updatedAt).toLocaleDateString()}
-              </span>
-            )}
-            {prompt.usageCount !== undefined && prompt.usageCount > 0 && (
-              <span className="detail-meta-item">
-                <span className="meta-icon"><RiIcon icon="ri:bar-chart-box-line" width={ICON_SIZE.sm} height={ICON_SIZE.sm} /></span>
-                使用 {prompt.usageCount} 次
-              </span>
-            )}
-          </div>
         </div>
 
         {/* ── Prompt Content ───────────────────────────────── */}
@@ -607,7 +703,7 @@ export default function PromptDetail() {
             <h2 className="detail-section-title">指令正文</h2>
           </div>
           <div className={`detail-content-block ${isLongPrompt && !isLongPromptExpanded ? 'is-collapsed' : ''}`}>
-            <pre className="detail-content-text">{filledContent}</pre>
+            <pre ref={contentRef} tabIndex={-1} className="detail-content-text">{filledContent}</pre>
           </div>
           {isLongPrompt && (
             <button
@@ -616,7 +712,7 @@ export default function PromptDetail() {
               aria-expanded={isLongPromptExpanded}
               onClick={() => setIsLongPromptExpanded(open => !open)}
             >
-              {isLongPromptExpanded ? '收起指令正文' : '展开完整指令正文'}
+              {isLongPromptExpanded ? '收起指令正文' : '展開完整指令正文'}
             </button>
           )}
 
@@ -625,12 +721,12 @@ export default function PromptDetail() {
         {/* ── Sample Output ────────────────────────────────── */}
         <div className="detail-section">
           <div className="detail-section-header">
-            <h2 className="detail-section-title">示例输出</h2>
+            <h2 className="detail-section-title">示例輸出</h2>
           </div>
           {prompt.sampleOutput ? (
             <div className="detail-sample-output">
               <div className="detail-sample-label">
-                以下是一次示例回复
+                以下是一次示例回覆
               </div>
               <div className="detail-sample-text">
                 <PromptMarkdown>{prompt.sampleOutput}</PromptMarkdown>
@@ -642,7 +738,7 @@ export default function PromptDetail() {
                 <RiIcon icon="ri:lightbulb-line" width={ICON_SIZE.xxl} height={ICON_SIZE.xxl} />
               </div>
               <p className="detail-sample-placeholder-text">
-                暂无示例输出。可以复制上方指令，到你常用的 AI 助手中试用。
+                暫無示例輸出。可以複製上方指令，到你常用的 AI 助手中試用。
               </p>
             </div>
           )}
@@ -653,35 +749,94 @@ export default function PromptDetail() {
         isOpen={isLoginModalOpen}
         onClose={() => setIsLoginModalOpen(false)}
         onSuccess={() => navigate(`/prompts/${prompt.id}/run`, { state: trialState })}
-        title="登录后开始试用"
-        description="登录后即可试用这条指令。"
+        title="登入後開始試用"
+        description="登入後即可試用這條指令。"
       />
-      {canTryPrompt(prompt) && (
+      {trialAvailable && (
         <div className="detail-sticky-actions" hidden={!showStickyTrial || isMenuOpen}>
-          <Link
-            to={`/prompts/${prompt.id}/run`}
-            state={trialState}
-            className="detail-sticky-trial"
-            onClick={(e) => {
-              if (!userEmail) {
-                e.preventDefault();
-                setIsLoginModalOpen(true);
-              }
-            }}
-          >
-            {hasAnyVariableValue ? '用已填內容試用' : '填寫文字並試用'}
-          </Link>
+          {variablesReady ? (
+            <Link
+              to={`/prompts/${prompt.id}/run`}
+              state={trialState}
+              className="detail-sticky-trial"
+              onClick={handleTrialEntry}
+            >
+              {trialCtaLabel}
+            </Link>
+          ) : (
+            <button
+              type="button"
+              className="detail-sticky-trial"
+              onClick={focusVariableFields}
+            >
+              {trialCtaLabel}
+            </button>
+          )}
         </div>
       )}
     </div>
   );
 }
 
-function splitPromptSummary(summary: string): { core: string; variableGuide: string } {
-  const boundary = summary.search(/(?:^|\n)\s*(?:#{1,6}\s*)?(?:\*\*)?Before you start\b/i);
-  if (boundary < 0) return { core: summary.trim(), variableGuide: '' };
+interface PromptSummaryParts {
+  core: string;
+  benefitsTitle: string;
+  benefits: string[];
+  variableGuide: string;
+}
 
-  const before = summary.slice(0, boundary).trim();
-  const guide = summary.slice(boundary).replace(/^\s*\n/, '').trim();
-  return { core: before, variableGuide: guide };
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function stripRepeatedTitle(value: string, title: string): string {
+  const cleanTitle = title.trim();
+  if (!cleanTitle) return value.trim();
+  const repeatedTitle = new RegExp(
+    `^\\s*(?:#{1,6}\\s*)?(?:\\*\\*)?${escapeRegExp(cleanTitle)}(?:\\*\\*)?\\s*(?:[:：—–-]\\s*)?`,
+    'i',
+  );
+  return value.replace(repeatedTitle, '').trim();
+}
+
+function splitPromptSummary(summary: string, title: string): PromptSummaryParts {
+  const boundary = summary.search(/(?:^|\n)\s*(?:#{1,6}\s*)?(?:\*\*)?Before you start\b/i);
+  const coreSource = boundary < 0 ? summary : summary.slice(0, boundary);
+  const variableGuide = boundary < 0
+    ? ''
+    : summary.slice(boundary).replace(/^\s*\n/, '').trim();
+  const benefitsMatch = coreSource.match(
+    /(?:^|\n+)\s*(?:\*\*)?((?:這個|这个)\s*Prompt\s*(?:會|会)|What this prompt does)(?:\*\*)?\s*[:：]\s*/i,
+  );
+
+  if (!benefitsMatch || benefitsMatch.index === undefined) {
+    return {
+      core: stripRepeatedTitle(coreSource, title),
+      benefitsTitle: '',
+      benefits: [],
+      variableGuide,
+    };
+  }
+
+  const benefitsSource = coreSource.slice(benefitsMatch.index + benefitsMatch[0].length);
+  const benefits = benefitsSource
+    .split(/\n+/)
+    .map(item => item.replace(/^\s*(?:[-*+]|\d+\.)\s+/, '').trim())
+    .filter(Boolean);
+
+  if (benefits.length < 2) {
+    return {
+      core: stripRepeatedTitle(coreSource, title),
+      benefitsTitle: '',
+      benefits: [],
+      variableGuide,
+    };
+  }
+
+  return {
+    core: stripRepeatedTitle(coreSource.slice(0, benefitsMatch.index), title),
+    benefitsTitle: benefitsMatch[1],
+    benefits,
+    variableGuide,
+  };
 }
