@@ -35,6 +35,35 @@ import './PromptList.css';
 
 const TAG_SHOW_LIMIT = 7;
 
+type AdminPromptState = 'published' | 'draft' | 'private' | 'archived';
+
+const ADMIN_STATUS_META: Record<AdminPromptState, { label: string; detail: string }> = {
+  published: { label: '已發佈', detail: '公開可見' },
+  draft: { label: '草稿', detail: '尚未公開' },
+  private: { label: '私有', detail: '僅管理員' },
+  archived: { label: '已封存', detail: '不對外顯示' },
+};
+
+function getAdminPromptState(prompt: Prompt): AdminPromptState {
+  if (prompt.isDeleted === true || prompt.status === 'archived') return 'archived';
+  if (prompt.status === 'private' || prompt.visibility === 'private' || prompt.visibility === 'team') return 'private';
+  if (prompt.status === 'published' || prompt.status === 'active') return 'published';
+  return 'draft';
+}
+
+function getAdminPromptStatusMeta(prompt: Prompt) {
+  const state = getAdminPromptState(prompt);
+  const needsPublicationFix = state === 'published' && !isPublicPrompt(prompt);
+  const detail = needsPublicationFix ? '未公開' : ADMIN_STATUS_META[state].detail;
+  return {
+    state,
+    label: ADMIN_STATUS_META[state].label,
+    detail,
+    needsPublicationFix,
+    description: `${ADMIN_STATUS_META[state].label}，${detail}`,
+  };
+}
+
 export default function PromptList() {
   const navigate = useNavigate();
   const location = useLocation();
@@ -175,13 +204,7 @@ export default function PromptList() {
     if (!isAdmin) {
       result = result.filter(isPublicPrompt);
     } else if (selectedAdminStatus !== 'all') {
-      if (selectedAdminStatus === 'draft') {
-        result = result.filter(p => !p.status || p.status === 'draft');
-      } else if (selectedAdminStatus === 'published') {
-        result = result.filter(p => p.status === 'published' || p.status === 'active');
-      } else {
-        result = result.filter(p => p.status === selectedAdminStatus);
-      }
+      result = result.filter(p => getAdminPromptState(p) === selectedAdminStatus);
     }
 
     if (selectedUsage !== 'all') result = result.filter(p => getUsageMode(p) === selectedUsage);
@@ -255,9 +278,7 @@ export default function PromptList() {
   const promptsForTags = availablePrompts.filter(p => {
     if (!isAdmin && !isPublicPrompt(p)) return false;
     if (isAdmin && selectedAdminStatus !== 'all') {
-      if (selectedAdminStatus === 'draft'     && p.status && p.status !== 'draft')   return false;
-      if (selectedAdminStatus === 'published' && p.status !== 'published' && p.status !== 'active') return false;
-      if (selectedAdminStatus === 'private'   && p.status !== 'private')   return false;
+      if (getAdminPromptState(p) !== selectedAdminStatus) return false;
     }
     if (selectedCategory) {
       if (!isSamePromptCategory(p.category, selectedCategory)) return false;
@@ -397,15 +418,16 @@ export default function PromptList() {
           </div>
           {isAdmin ? (
             <select
-              aria-label="按发布状态筛选"
+              aria-label="按發佈狀態篩選"
               className="admin-status-select"
               value={selectedAdminStatus}
               onChange={e => setSelectedAdminStatus(e.target.value as PromptStatus | 'all')}
             >
-              <option value="all">全部状态</option>
-              <option value="published">已发布</option>
+              <option value="all">全部狀態</option>
+              <option value="published">已發佈</option>
               <option value="draft">草稿</option>
-              <option value="private">私密</option>
+              <option value="private">私有</option>
+              <option value="archived">已封存</option>
             </select>
           ) : null}
         </div>
@@ -595,11 +617,14 @@ export default function PromptList() {
             const categoryMeta = getPromptCategoryMeta(prompt.category);
             const showEditor = isAdmin && !isPublicPrompt(prompt);
             const detailsPath = showEditor ? `/prompts/${prompt.id}` : `/p/${prompt.id}`;
+            const adminStatus = isAdmin ? getAdminPromptStatusMeta(prompt) : null;
+            const adminAccent = adminStatus?.needsPublicationFix ? 'attention' : adminStatus?.state;
 
             return (
               <motion.div
                 key={prompt.id}
                 className="prompt-card-v2"
+                data-admin-status={isAdmin ? adminAccent : undefined}
               >
                 {/* Header */}
                 <div className="prompt-card-header">
@@ -617,11 +642,16 @@ export default function PromptList() {
                         />
                         {categoryMeta.label}
                       </span>
-                      {isAdmin && (!prompt.status || prompt.status === 'draft') && (
-                        <span className="status-badge status-draft">草稿</span>
-                      )}
-                      {isAdmin && prompt.status === 'private' && (
-                        <span className="status-badge status-private">私密</span>
+                      {adminStatus && (
+                        <span
+                          className={`status-badge status-${adminStatus.state}${adminStatus.needsPublicationFix ? ' needs-attention' : ''}`}
+                          title={adminStatus.description}
+                          aria-label={adminStatus.description}
+                        >
+                          <span className="status-indicator" aria-hidden="true" />
+                          <span>{adminStatus.label}</span>
+                          <span className="status-detail">{adminStatus.detail}</span>
+                        </span>
                       )}
                       <span className="prompt-usage-pill">{USAGE_LABELS[getUsageMode(prompt)]}</span>
                     </div>
