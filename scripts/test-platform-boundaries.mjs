@@ -24,7 +24,7 @@ const firestoreMock = moduleUrl(`
 
 const services = moduleUrl(`
   export const state = { documents: new Map(), dispatches: [], generated: [], usageWrites: 0, visible: true,
-    unavailable: false, hideOnReservation: false, hideOnRead: 0, reads: 0 };
+    unavailable: false, hideOnReservation: false, hideOnRead: 0, reads: 0, emptyLength: false };
   const snapshot = (id) => ({
     get exists() { return state.documents.has(id); },
     get: name => state.documents.get(id)?.[name],
@@ -65,11 +65,15 @@ const services = moduleUrl(`
   export const verifyFirebaseToken = async (header) =>
     /^Bearer fixture-[a-z]+$/.test(header || '') ? { uid: header.slice(7) } : null;
   export const getPlatformConfig = async () => ({ defaultProvider: 'gemini', defaultModel: 'fixture-model' });
-  export const AI_PROVIDERS = ['gemini', 'openai'];
+  export const AI_PROVIDERS = ['gemini', 'openai', 'nvidia'];
   export const getPlatformApiKey = () => 'fixture-platform-key';
   export const isPlatformModel = (provider, model) => provider === 'gemini' && model === 'fixture-model';
   export const normalizeProviderKey = key => key.trim().replace(/^['"]|['"]$/g, '').trim();
   export const resolveAIModel = (options) => options;
+  export const getAIProviderOptions = model =>
+    model === 'minimaxai/minimax-m3.1-flash'
+      ? { openai: { reasoningEffort: 'none' } }
+      : undefined;
   export const generateText = async options => {
     state.generated.push(options);
     return { text: 'OK', finishReason: 'stop' };
@@ -77,8 +81,10 @@ const services = moduleUrl(`
   export const streamText = options => {
     state.dispatches.push(options);
     return {
-      textStream: (async function* () { yield 'fixture output'; })(),
-      finishReason: Promise.resolve('stop'),
+      textStream: state.emptyLength
+        ? (async function* () {})()
+        : (async function* () { yield 'fixture output'; })(),
+      finishReason: Promise.resolve(state.emptyLength ? 'length' : 'stop'),
     };
   };
 `);
@@ -205,6 +211,26 @@ try {
   assert.equal(state.usageWrites, 9);
   assert.equal(state.dispatches[0].maxRetries, 0);
 
+  state.emptyLength = true;
+  const emptyLength = await invoke({
+    mode: 'byok', promptId: 'fixture', provider: 'openai', model: 'fixture-model',
+    apiKey: 'fixture-user-key', messages: [userMessage],
+  });
+  assert.equal(emptyLength.status, 200);
+  assert.match(await emptyLength.text(), /模型推理额度已用尽/);
+  state.emptyLength = false;
+
+  const minimaxByok = await invoke({
+    mode: 'byok', promptId: 'fixture', provider: 'nvidia',
+    model: 'minimaxai/minimax-m3.1-flash', apiKey: 'fixture-user-key',
+    messages: [userMessage],
+  });
+  assert.equal(minimaxByok.status, 200);
+  await minimaxByok.text();
+  assert.deepEqual(state.dispatches.at(-1).providerOptions, {
+    openai: { reasoningEffort: 'none' },
+  });
+
   const customByok = await invoke({
     mode: 'byok', promptId: 'fixture', provider: 'openai', apiUrl: 'https://llm.example.com/v1',
     model: 'fixture-custom-model', apiKey: 'fixture-user-key', messages: [userMessage],
@@ -235,6 +261,14 @@ try {
   assert.equal(state.generated.at(-1).model.provider, 'openai');
   assert.equal(state.generated.at(-1).model.baseUrl, 'https://integrate.api.nvidia.com/v1');
   assert.equal(typeof state.generated.at(-1).model.fetch, 'function');
+  const minimaxConnection = await connectionRequest({
+    model: 'minimaxai/minimax-m3.1-flash',
+  });
+  assert.equal(minimaxConnection.status, 200);
+  await minimaxConnection.json();
+  assert.deepEqual(state.generated.at(-1).providerOptions, {
+    openai: { reasoningEffort: 'none' },
+  });
   const customConnection = await connectionRequest({
     endpointId: undefined,
     apiUrl: 'https://llm.example.com/v1',
@@ -265,7 +299,7 @@ try {
   const reader = cancellable.body.getReader();
   await reader.cancel();
   assert.equal(state.dispatches.at(-1).abortSignal.aborted, true);
-  assert.equal(state.usageWrites, 10);
+  assert.equal(state.usageWrites, 11);
 
   console.log('Passed mocked boundaries: Firebase login, visibility, bounded request, BYOK, custom URLs, SSRF rejection, quota failure, replay, trial ownership, concurrent turn, account and platform limits.');
 } finally {

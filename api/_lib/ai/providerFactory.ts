@@ -11,6 +11,12 @@ export function isPlatformModel(provider: unknown, model: unknown): boolean {
   return SUPPORTED_MODELS.some(candidate => candidate.provider === provider && candidate.id === model);
 }
 
+export function getAIProviderOptions(model: string) {
+  if (model === 'minimaxai/minimax-m3.1-flash') {
+    return { openai: { reasoningEffort: 'none' as const } };
+  }
+}
+
 export function normalizeProviderKey(key: string): string {
   return key.trim().replace(/^['"]|['"]$/g, '').trim();
 }

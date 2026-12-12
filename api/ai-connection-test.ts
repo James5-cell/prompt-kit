@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { resolveAIEndpoint } from '../src/config/aiEndpoints.js';
 import { initDb, verifyFirebaseToken } from './_lib/db.js';
 import { AIEndpointSafetyError, assertPublicAIEndpoint, createGuardedAIEndpointFetch } from './_lib/ai/guardedFetch.js';
-import { normalizeProviderKey, resolveAIModel } from './_lib/ai/providerFactory.js';
+import { getAIProviderOptions, normalizeProviderKey, resolveAIModel } from './_lib/ai/providerFactory.js';
 import { readJsonBody } from './_lib/requestBody.js';
 
 const requestSchema = z.object({
@@ -65,6 +65,7 @@ export default {
     }
 
     try {
+      const providerOptions = getAIProviderOptions(parsed.data.model);
       const result = await generateText({
         model: resolveAIModel({
           provider: endpoint.provider,
@@ -76,6 +77,7 @@ export default {
         messages: [{ role: 'user', content: 'Reply with only OK.' }],
         maxOutputTokens: 256,
         maxRetries: 0,
+        ...(providerOptions ? { providerOptions } : {}),
       });
       if (!result.text.trim()) return errorResponse(502, 'Model 没有返回内容，请更换 Model 后重试。');
       return Response.json({

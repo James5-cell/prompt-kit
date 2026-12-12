@@ -5,7 +5,7 @@ import { buildTrialSystem, fillTrialVariables, getTrialInputLimit, trialBudgetEr
 import { isPublicPrompt } from '../src/utils/promptVisibility.js';
 import { FALLBACK_CONFIG } from '../src/config/aiModels.js';
 import { resolveAIEndpoint, type ResolvedAIEndpoint } from '../src/config/aiEndpoints.js';
-import { AI_PROVIDERS, getPlatformApiKey, isPlatformModel, normalizeProviderKey, resolveAIModel, type AIProvider } from './_lib/ai/providerFactory.js';
+import { AI_PROVIDERS, getAIProviderOptions, getPlatformApiKey, isPlatformModel, normalizeProviderKey, resolveAIModel, type AIProvider } from './_lib/ai/providerFactory.js';
 import { AIEndpointSafetyError, assertPublicAIEndpoint, createGuardedAIEndpointFetch } from './_lib/ai/guardedFetch.js';
 import { reserveTrialTurn, TRIAL_TURN_LIMIT } from './_lib/ai/trialQuota.js';
 import { getPlatformConfig, initDb, verifyFirebaseToken } from './_lib/db.js';
@@ -85,6 +85,10 @@ function streamReply(
       if (abort.signal.aborted) return;
       if (finishReason === 'error') {
         yield { error: providerFailureMessage(getProviderError()) };
+        return;
+      }
+      if (finishReason === 'length' && !hasText) {
+        yield { error: '模型推理额度已用尽，未产生可见回答。请缩短输入或更换 Model。' };
         return;
       }
       if (hasText) {
@@ -238,6 +242,7 @@ export default {
       if (request.signal.aborted) return errorResponse(408, '请求已取消。');
       const start = Date.now();
       let providerError: unknown;
+      const providerOptions = getAIProviderOptions(model);
       const result = streamText({
         model: languageModel,
         system,
@@ -245,6 +250,7 @@ export default {
         maxOutputTokens: TRIAL_OUTPUT_TOKENS,
         maxRetries: 0,
         abortSignal: AbortSignal.any([request.signal, abort.signal]),
+        ...(providerOptions ? { providerOptions } : {}),
         onError: (error) => {
           providerError = error;
           console.warn('[ai-test] Provider stream failed.', { provider, model, error });
