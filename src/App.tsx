@@ -39,7 +39,9 @@ function ConditionalLayout({ children }: { children: React.ReactNode }) {
 }
 
 function AppShell() {
+  const location = useLocation();
   const [showMascot, setShowMascot] = useState(false);
+  const hideMascot = location.pathname === '/settings';
 
   useEffect(() => {
     void db.init().catch(() => {});
@@ -84,7 +86,7 @@ function AppShell() {
             </ConditionalLayout>
           </Suspense>
         </PageErrorBoundary>
-        {showMascot && <Suspense fallback={null}><PromptKitMascot /></Suspense>}
+        {showMascot && !hideMascot && <Suspense fallback={null}><PromptKitMascot /></Suspense>}
       </AuthProvider>
     </>
   );
