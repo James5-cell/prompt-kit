@@ -1,4 +1,5 @@
 import type { AIProvider } from '../services/aiProviders/types';
+import { normalizeAIEndpointUrl } from '../utils/aiEndpointUrl';
 
 export interface AIEndpointPreset {
   id: string;
@@ -73,7 +74,7 @@ export const AI_ENDPOINT_PRESETS: AIEndpointPreset[] = [
   },
 ];
 
-export const DEFAULT_AI_ENDPOINT_ID = 'openai';
+export const DEFAULT_AI_ENDPOINT_ID = 'nvidia';
 
 export function getAIEndpointPreset(endpointId: string): AIEndpointPreset | undefined {
   return AI_ENDPOINT_PRESETS.find(preset => preset.id === endpointId);
@@ -81,4 +82,56 @@ export function getAIEndpointPreset(endpointId: string): AIEndpointPreset | unde
 
 export function getAIEndpointPresetForLegacyProvider(provider: AIProvider): AIEndpointPreset | undefined {
   return getAIEndpointPreset(provider);
+}
+
+export function getAIEndpointPresetByUrl(apiUrl: string): AIEndpointPreset | undefined {
+  let normalized: string;
+  try {
+    normalized = normalizeAIEndpointUrl(apiUrl);
+  } catch {
+    return undefined;
+  }
+  return AI_ENDPOINT_PRESETS.find(preset => {
+    try {
+      return normalizeAIEndpointUrl(preset.url) === normalized;
+    } catch {
+      return false;
+    }
+  });
+}
+
+export interface ResolvedAIEndpoint {
+  endpointId: string;
+  endpointLabel: string;
+  apiUrl: string;
+  provider: AIProvider;
+}
+
+export function resolveAIEndpoint({
+  apiUrl,
+  endpointId,
+}: {
+  apiUrl?: string;
+  endpointId?: string;
+}): ResolvedAIEndpoint {
+  const preset = apiUrl
+    ? getAIEndpointPresetByUrl(apiUrl)
+    : endpointId
+      ? getAIEndpointPreset(endpointId)
+      : undefined;
+  const normalizedUrl = apiUrl
+    ? normalizeAIEndpointUrl(apiUrl)
+    : preset?.url;
+
+  if (!normalizedUrl) {
+    throw new Error('请选择或输入支持的 API URL。');
+  }
+
+  const matchedPreset = preset ?? getAIEndpointPresetByUrl(normalizedUrl);
+  return {
+    endpointId: matchedPreset?.id ?? 'custom',
+    endpointLabel: matchedPreset?.label ?? '自定义端点',
+    apiUrl: normalizeAIEndpointUrl(normalizedUrl),
+    provider: matchedPreset?.provider ?? 'openai',
+  };
 }

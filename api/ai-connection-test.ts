@@ -1,15 +1,17 @@
 import { generateText } from 'ai';
 import { z } from 'zod';
-import { getAIEndpointPreset } from '../src/config/aiEndpoints.js';
+import { resolveAIEndpoint } from '../src/config/aiEndpoints.js';
 import { initDb, verifyFirebaseToken } from './_lib/db.js';
+import { AIEndpointSafetyError, assertPublicAIEndpoint, createGuardedAIEndpointFetch } from './_lib/ai/guardedFetch.js';
 import { normalizeProviderKey, resolveAIModel } from './_lib/ai/providerFactory.js';
 import { readJsonBody } from './_lib/requestBody.js';
 
 const requestSchema = z.object({
-  endpointId: z.string().min(1).max(64),
+  apiUrl: z.string().trim().min(1).max(2_048).optional(),
+  endpointId: z.string().min(1).max(64).optional(),
   model: z.string().regex(/^[A-Za-z0-9_./:-]{1,160}$/),
   apiKey: z.string().max(1024).transform(normalizeProviderKey).pipe(z.string().regex(/^[!-~]+$/)),
-}).strict();
+}).strict().refine(value => Boolean(value.apiUrl || value.endpointId));
 
 function errorResponse(status: number, error: string) {
   return Response.json({ error }, {
@@ -48,16 +50,28 @@ export default {
     const user = await verifyFirebaseToken(request.headers.get('authorization'));
     if (!user) return errorResponse(401, '请登录后再测试连接。');
 
-    const preset = getAIEndpointPreset(parsed.data.endpointId);
-    if (!preset) return errorResponse(400, '请选择支持的 API URL。');
+    let endpoint: ReturnType<typeof resolveAIEndpoint>;
+    try {
+      endpoint = resolveAIEndpoint({
+        apiUrl: parsed.data.apiUrl,
+        endpointId: parsed.data.endpointId,
+      });
+      await assertPublicAIEndpoint(endpoint.apiUrl);
+    } catch (error) {
+      return errorResponse(
+        400,
+        error instanceof Error ? error.message : '请输入可访问的公网 HTTPS API URL。',
+      );
+    }
 
     try {
       const result = await generateText({
         model: resolveAIModel({
-          provider: preset.provider,
+          provider: endpoint.provider,
           model: parsed.data.model,
           apiKey: parsed.data.apiKey,
-          baseUrl: preset.url,
+          baseUrl: endpoint.apiUrl,
+          fetch: createGuardedAIEndpointFetch(),
         }),
         messages: [{ role: 'user', content: 'Reply with only OK.' }],
         maxOutputTokens: 256,
@@ -70,9 +84,10 @@ export default {
       }, { headers: { 'Cache-Control': 'no-store' } });
     } catch (error) {
       console.warn('[ai-connection-test] Provider request failed.', {
-        endpointId: parsed.data.endpointId,
+        endpointId: endpoint.endpointId,
         model: parsed.data.model,
       });
+      if (error instanceof AIEndpointSafetyError) return errorResponse(400, error.message);
       return errorResponse(502, providerFailureMessage(error));
     }
   },

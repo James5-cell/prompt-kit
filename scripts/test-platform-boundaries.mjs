@@ -84,6 +84,15 @@ const services = moduleUrl(`
 `);
 
 const visibility = await compiled('src/utils/promptVisibility.ts');
+const aiEndpointUrl = await compiled('src/utils/aiEndpointUrl.ts');
+const aiEndpoints = await compiled('src/config/aiEndpoints.ts', {
+  '../utils/aiEndpointUrl': aiEndpointUrl,
+});
+const endpointGuard = moduleUrl(`
+  export class AIEndpointSafetyError extends Error {}
+  export const assertPublicAIEndpoint = async value => new URL(value);
+  export const createGuardedAIEndpointFetch = () => fetch;
+`);
 const quota = await compiled('api/_lib/ai/trialQuota.ts', {
   'firebase-admin/firestore': firestoreMock,
   '../../../src/utils/promptVisibility.js': visibility,
@@ -95,7 +104,8 @@ const handlerUrl = await compiled('api/ai-test.ts', {
   '../src/utils/trialBudget.js': await compiled('src/utils/trialBudget.ts'),
   '../src/utils/promptVisibility.js': visibility,
   '../src/config/aiModels.js': await compiled('src/config/aiModels.ts'),
-  '../src/config/aiEndpoints.js': await compiled('src/config/aiEndpoints.ts'),
+  '../src/config/aiEndpoints.js': aiEndpoints,
+  './_lib/ai/guardedFetch.js': endpointGuard,
   './_lib/ai/providerFactory.js': services,
   './_lib/ai/trialQuota.js': quota,
   './_lib/db.js': services,
@@ -107,12 +117,16 @@ const { default: catchAll } = await import(await compiled('api/nvidia/[...path].
 const connectionTestUrl = await compiled('api/ai-connection-test.ts', {
   ai: services,
   zod: import.meta.resolve('zod'),
-  '../src/config/aiEndpoints.js': await compiled('src/config/aiEndpoints.ts'),
+  '../src/config/aiEndpoints.js': aiEndpoints,
+  './_lib/ai/guardedFetch.js': endpointGuard,
   './_lib/ai/providerFactory.js': services,
   './_lib/db.js': services,
   './_lib/requestBody.js': await compiled('api/_lib/requestBody.ts'),
 });
 const { default: connectionTest } = await import(connectionTestUrl);
+const guardedFetch = await import(await compiled('api/_lib/ai/guardedFetch.ts', {
+  '../../../src/utils/aiEndpointUrl.js': aiEndpointUrl,
+}));
 
 const userMessage = { role: 'user', content: 'Short sample text.' };
 const body = (overrides = {}) => ({ mode: 'trial', promptId: 'fixture', requestId: randomUUID(), messages: [userMessage], ...overrides });
@@ -191,6 +205,16 @@ try {
   assert.equal(state.usageWrites, 9);
   assert.equal(state.dispatches[0].maxRetries, 0);
 
+  const customByok = await invoke({
+    mode: 'byok', promptId: 'fixture', provider: 'openai', apiUrl: 'https://llm.example.com/v1',
+    model: 'fixture-custom-model', apiKey: 'fixture-user-key', messages: [userMessage],
+  });
+  assert.equal(customByok.status, 200);
+  await customByok.text();
+  assert.equal(state.dispatches.at(-1).model.baseUrl, 'https://llm.example.com/v1');
+  assert.equal(state.dispatches.at(-1).model.provider, 'openai');
+  assert.equal(typeof state.dispatches.at(-1).model.fetch, 'function');
+
   const connectionRequest = (overrides = {}, authorization = token) => connectionTest.fetch(new Request('https://example.invalid/api/ai-connection-test', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...(authorization ? { Authorization: authorization } : {}) },
@@ -203,11 +227,36 @@ try {
   }));
   assert.equal((await connectionRequest({}, '')).status, 401);
   assert.equal((await connectionRequest({ endpointId: 'unknown' })).status, 400);
+  assert.equal((await connectionRequest({ endpointId: undefined, apiUrl: 'http://llm.example.com/v1' })).status, 400);
+  assert.equal((await connectionRequest({ endpointId: undefined, apiUrl: 'https://127.0.0.1/v1' })).status, 400);
   const connectionSuccess = await connectionRequest();
   assert.equal(connectionSuccess.status, 200);
   assert.deepEqual(await connectionSuccess.json(), { ok: true, text: 'OK' });
   assert.equal(state.generated.at(-1).model.provider, 'openai');
   assert.equal(state.generated.at(-1).model.baseUrl, 'https://integrate.api.nvidia.com/v1');
+  assert.equal(typeof state.generated.at(-1).model.fetch, 'function');
+  const customConnection = await connectionRequest({
+    endpointId: undefined,
+    apiUrl: 'https://llm.example.com/v1',
+  });
+  assert.equal(customConnection.status, 200);
+  await customConnection.json();
+  assert.equal(state.generated.at(-1).model.provider, 'openai');
+  assert.equal(state.generated.at(-1).model.baseUrl, 'https://llm.example.com/v1');
+  const anthropicConnection = await connectionRequest({
+    endpointId: undefined,
+    apiUrl: 'https://api.anthropic.com/v1',
+  });
+  assert.equal(anthropicConnection.status, 200);
+  await anthropicConnection.json();
+  assert.equal(state.generated.at(-1).model.provider, 'anthropic');
+
+  await assert.rejects(guardedFetch.assertPublicAIEndpoint('http://llm.example.com/v1'), /HTTPS/);
+  await assert.rejects(guardedFetch.assertPublicAIEndpoint('https://localhost/v1'), /公网/);
+  await assert.rejects(guardedFetch.assertPublicAIEndpoint('https://127.0.0.1/v1'), /公网/);
+  await assert.rejects(guardedFetch.assertPublicAIEndpoint('https://[::1]/v1'), /公网/);
+  await assert.rejects(guardedFetch.assertPublicAIEndpoint('https://192.0.2.1/v1'), /公网/);
+  await assert.rejects(guardedFetch.assertPublicAIEndpoint('https://user@example.com/v1'), /账号/);
 
   const cancellable = await invoke({
     mode: 'byok', promptId: 'fixture', provider: 'openai', model: 'fixture-model',
@@ -216,9 +265,9 @@ try {
   const reader = cancellable.body.getReader();
   await reader.cancel();
   assert.equal(state.dispatches.at(-1).abortSignal.aborted, true);
-  assert.equal(state.usageWrites, 9);
+  assert.equal(state.usageWrites, 10);
 
-  console.log('Passed mocked boundaries: Firebase login, visibility, bounded request, BYOK, quota failure, replay, trial ownership, concurrent turn, account and platform limits.');
+  console.log('Passed mocked boundaries: Firebase login, visibility, bounded request, BYOK, custom URLs, SSRF rejection, quota failure, replay, trial ownership, concurrent turn, account and platform limits.');
 } finally {
   delete process.env.PROMPT_KIT_ACCOUNT_DAILY_TURNS;
   delete process.env.PROMPT_KIT_PLATFORM_DAILY_TURNS;

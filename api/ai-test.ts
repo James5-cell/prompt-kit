@@ -4,8 +4,9 @@ import { z } from 'zod';
 import { buildTrialSystem, fillTrialVariables, getTrialInputLimit, trialBudgetError, TRIAL_OUTPUT_TOKENS } from '../src/utils/trialBudget.js';
 import { isPublicPrompt } from '../src/utils/promptVisibility.js';
 import { FALLBACK_CONFIG } from '../src/config/aiModels.js';
-import { getAIEndpointPreset } from '../src/config/aiEndpoints.js';
-import { AI_PROVIDERS, getPlatformApiKey, isPlatformModel, normalizeProviderKey, resolveAIModel } from './_lib/ai/providerFactory.js';
+import { resolveAIEndpoint, type ResolvedAIEndpoint } from '../src/config/aiEndpoints.js';
+import { AI_PROVIDERS, getPlatformApiKey, isPlatformModel, normalizeProviderKey, resolveAIModel, type AIProvider } from './_lib/ai/providerFactory.js';
+import { AIEndpointSafetyError, assertPublicAIEndpoint, createGuardedAIEndpointFetch } from './_lib/ai/guardedFetch.js';
 import { reserveTrialTurn, TRIAL_TURN_LIMIT } from './_lib/ai/trialQuota.js';
 import { getPlatformConfig, initDb, verifyFirebaseToken } from './_lib/db.js';
 import { readJsonBody } from './_lib/requestBody.js';
@@ -32,8 +33,9 @@ const chatRequest = z.discriminatedUnion('mode', [
   z.object({
     ...common,
     mode: z.literal('byok'),
-    provider: providerSchema,
+    provider: providerSchema.optional(),
     endpointId: z.string().min(1).max(64).optional(),
+    apiUrl: z.string().trim().min(1).max(2_048).optional(),
     model: z.string().regex(/^[A-Za-z0-9_./:-]{1,160}$/),
     apiKey: z.string().max(1024).transform(normalizeProviderKey).pipe(z.string().regex(/^[!-~]+$/)),
   }).strict(),
@@ -44,6 +46,7 @@ function errorResponse(status: number, error: string) {
 }
 
 function providerFailureMessage(error: unknown): string {
+  if (error instanceof AIEndpointSafetyError) return error.message;
   const message = error instanceof Error ? error.message : '';
   if (/401|unauthorized|invalid api key|incorrect api key/i.test(message)) {
     return 'API Key 无效，或当前账号没有使用这个 Model 的权限。请在模型设置中检查密钥。';
@@ -162,27 +165,50 @@ export default {
         return errorResponse(422, '请粘贴正文，在线试用不能读取网址。');
       }
 
-      const configured = input.mode === 'trial' ? (await getPlatformConfig()) ?? FALLBACK_CONFIG : null;
-      const selectedProvider = providerSchema.safeParse(input.mode === 'byok' ? input.provider : configured?.defaultProvider);
-      const model = input.mode === 'byok' ? input.model : configured?.defaultModel;
-      if (!selectedProvider.success || typeof model !== 'string' || (input.mode === 'trial' && !isPlatformModel(selectedProvider.data, model))) {
-        return errorResponse(503, '试用模型暂不可用，请稍后重试。');
+      let provider: AIProvider;
+      let model: string;
+      let endpoint: ResolvedAIEndpoint | undefined;
+      if (input.mode === 'trial') {
+        const configured = (await getPlatformConfig()) ?? FALLBACK_CONFIG;
+        const selectedProvider = providerSchema.safeParse(configured.defaultProvider);
+        if (!selectedProvider.success || !isPlatformModel(selectedProvider.data, configured.defaultModel)) {
+          return errorResponse(503, '试用模型暂不可用，请稍后重试。');
+        }
+        provider = selectedProvider.data;
+        model = configured.defaultModel;
+      } else {
+        try {
+          endpoint = input.apiUrl || input.endpointId
+            ? resolveAIEndpoint({ apiUrl: input.apiUrl, endpointId: input.endpointId })
+            : undefined;
+        } catch (error) {
+          return errorResponse(400, error instanceof Error ? error.message : 'API URL 无效。');
+        }
+        if (endpoint && input.provider && endpoint.provider !== input.provider) {
+          return errorResponse(400, 'API URL 与模型服务商不匹配。');
+        }
+        const inferredProvider = endpoint?.provider ?? input.provider;
+        if (!inferredProvider) return errorResponse(400, '请提供 API URL 或模型服务商。');
+        provider = inferredProvider;
+        model = input.model;
+        if (endpoint) {
+          try {
+            await assertPublicAIEndpoint(endpoint.apiUrl);
+          } catch (error) {
+            return errorResponse(400, error instanceof Error ? error.message : 'API URL 必须是可访问的公网 HTTPS 地址。');
+          }
+        }
       }
-      const provider = selectedProvider.data;
+
       const apiKey = input.mode === 'byok' ? input.apiKey : getPlatformApiKey(provider);
       if (!apiKey) return errorResponse(503, '平台试用暂未配置模型凭证。');
 
-      const endpoint = input.mode === 'byok' && input.endpointId
-        ? getAIEndpointPreset(input.endpointId)
-        : undefined;
-      if (input.mode === 'byok' && input.endpointId && (!endpoint || endpoint.provider !== provider)) {
-        return errorResponse(400, 'API URL 与模型服务商不匹配，请重新选择。');
-      }
       const languageModel = resolveAIModel({
         provider,
         model,
         apiKey,
-        baseUrl: endpoint?.url,
+        baseUrl: endpoint?.apiUrl,
+        ...(input.mode === 'byok' ? { fetch: createGuardedAIEndpointFetch() } : {}),
       });
       if (request.signal.aborted) return errorResponse(408, '请求已取消。');
       let trialId: string | undefined;
@@ -228,7 +254,8 @@ export default {
         usageCount: FieldValue.increment(1),
         lastUsedAt: FieldValue.serverTimestamp(),
       }), () => providerError, trialId);
-    } catch {
+    } catch (error) {
+      if (error instanceof AIEndpointSafetyError) return errorResponse(400, error.message);
       console.warn('[ai-test] Request could not reach the provider.');
       return errorResponse(503, '试用服务暂不可用，请稍后重试。');
     }

@@ -346,7 +346,7 @@ function Runner() {
               ...common,
               mode,
               provider: requestProvider,
-              endpointId: activeConnection?.endpointId,
+              apiUrl: activeConnection?.apiUrl,
               model: requestModel,
               apiKey: apiKey!,
             }

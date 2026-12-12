@@ -28,11 +28,12 @@ export function getPlatformApiKey(provider: AIProvider): string {
   return normalizeProviderKey(keys[provider] ?? '');
 }
 
-export function resolveAIModel({ provider, model, apiKey, baseUrl }: {
+export function resolveAIModel({ provider, model, apiKey, baseUrl, fetch }: {
   provider: AIProvider;
   model: string;
   apiKey: string;
   baseUrl?: string;
+  fetch?: typeof globalThis.fetch;
 }): LanguageModel {
   if (!apiKey || !model) throw new Error('Provider key and model are required.');
   const normalizedBaseUrl = baseUrl?.replace(/\/+$/, '');
@@ -43,26 +44,31 @@ export function resolveAIModel({ provider, model, apiKey, baseUrl }: {
       return createAnthropic({
         apiKey,
         ...(normalizedBaseUrl ? { baseURL: normalizedBaseUrl } : {}),
+        ...(fetch ? { fetch } : {}),
       })(model);
     case 'nvidia':
       return createOpenAI({
         baseURL: normalizedBaseUrl || 'https://integrate.api.nvidia.com/v1',
         apiKey,
+        ...(fetch ? { fetch } : {}),
       }).chat(model);
     case 'groq':
       return createOpenAI({
         baseURL: normalizedBaseUrl || 'https://api.groq.com/openai/v1',
         apiKey,
+        ...(fetch ? { fetch } : {}),
       }).chat(model);
     case 'deepseek':
       return createOpenAI({
         baseURL: normalizedBaseUrl || 'https://api.deepseek.com/v1',
         apiKey,
+        ...(fetch ? { fetch } : {}),
       }).chat(model);
     case 'openai':
       return createOpenAI({
         ...(normalizedBaseUrl ? { baseURL: normalizedBaseUrl } : {}),
         apiKey,
+        ...(fetch ? { fetch } : {}),
       }).chat(model);
   }
 }

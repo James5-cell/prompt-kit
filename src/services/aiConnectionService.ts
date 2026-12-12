@@ -1,8 +1,7 @@
 import {
-  AI_ENDPOINT_PRESETS,
   DEFAULT_AI_ENDPOINT_ID,
-  getAIEndpointPreset,
   getAIEndpointPresetForLegacyProvider,
+  resolveAIEndpoint,
 } from '../config/aiEndpoints';
 import type { AIProvider } from './aiProviders/types';
 import { db } from '../storage/db';
@@ -28,16 +27,19 @@ export interface AIConnectionTestResult {
 function normalizeConfig(value: unknown): AIConnectionConfig | null {
   if (!value || typeof value !== 'object') return null;
   const candidate = value as Partial<AIConnectionConfig>;
-  if (typeof candidate.endpointId !== 'string') return null;
-  const preset = getAIEndpointPreset(candidate.endpointId);
-  if (!preset) return null;
   if (typeof candidate.apiKey !== 'string' || !candidate.apiKey.trim()) return null;
   if (typeof candidate.model !== 'string' || !candidate.model.trim()) return null;
+  let endpoint: ReturnType<typeof resolveAIEndpoint>;
+  try {
+    endpoint = resolveAIEndpoint({
+      apiUrl: typeof candidate.apiUrl === 'string' ? candidate.apiUrl : undefined,
+      endpointId: typeof candidate.endpointId === 'string' ? candidate.endpointId : undefined,
+    });
+  } catch {
+    return null;
+  }
   return {
-    endpointId: preset.id,
-    endpointLabel: preset.label,
-    apiUrl: preset.url,
-    provider: preset.provider,
+    ...endpoint,
     apiKey: candidate.apiKey.trim(),
     model: candidate.model.trim(),
   };
@@ -51,14 +53,10 @@ class AIConnectionService {
     return this.loadLegacyConnection();
   }
 
-  async save(config: Omit<AIConnectionConfig, 'endpointLabel' | 'apiUrl' | 'provider'>): Promise<AIConnectionConfig> {
-    const preset = getAIEndpointPreset(config.endpointId);
-    if (!preset) throw new Error('请选择支持的 API URL。');
+  async save(config: Pick<AIConnectionConfig, 'apiUrl' | 'apiKey' | 'model'>): Promise<AIConnectionConfig> {
+    const endpoint = resolveAIEndpoint({ apiUrl: config.apiUrl });
     const nextConfig: AIConnectionConfig = {
-      endpointId: preset.id,
-      endpointLabel: preset.label,
-      apiUrl: preset.url,
-      provider: preset.provider,
+      ...endpoint,
       apiKey: config.apiKey.trim(),
       model: config.model.trim(),
     };
@@ -81,7 +79,7 @@ class AIConnectionService {
         Authorization: `Bearer ${idToken}`,
       },
       body: JSON.stringify({
-        endpointId: config.endpointId,
+        apiUrl: config.apiUrl,
         model: config.model,
         apiKey: config.apiKey,
       }),
@@ -107,7 +105,7 @@ class AIConnectionService {
   }
 
   getDefaultEndpointId(): string {
-    return AI_ENDPOINT_PRESETS[0]?.id || DEFAULT_AI_ENDPOINT_ID;
+    return DEFAULT_AI_ENDPOINT_ID;
   }
 
   private async loadLegacyConnection(): Promise<AIConnectionConfig | null> {
@@ -124,10 +122,7 @@ class AIConnectionService {
       const model = (await db.getSetting('defaultAIModel'))?.trim() || preset.models[0] || '';
       if (!model) continue;
       return {
-        endpointId: preset.id,
-        endpointLabel: preset.label,
-        apiUrl: preset.url,
-        provider: preset.provider,
+        ...resolveAIEndpoint({ apiUrl: preset.url }),
         apiKey,
         model,
       };

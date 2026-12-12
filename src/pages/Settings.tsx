@@ -1,6 +1,10 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Icon as RiIcon } from '@iconify/react';
-import { AI_ENDPOINT_PRESETS, getAIEndpointPreset } from '../config/aiEndpoints';
+import {
+  AI_ENDPOINT_PRESETS,
+  getAIEndpointPreset,
+  getAIEndpointPresetByUrl,
+} from '../config/aiEndpoints';
 import { useAuth } from '../auth/AuthContext';
 import { aiConnectionService, type AIConnectionConfig } from '../services/aiConnectionService';
 import { useNoIndex } from '../hooks/useNoIndex';
@@ -14,34 +18,31 @@ interface StatusMessage {
   text: string;
 }
 
+const COMMON_ENDPOINT_IDS = new Set(['nvidia', 'openai', 'deepseek', 'groq']);
+
 export default function Settings() {
   useNoIndex();
   const { user } = useAuth();
   const defaultPreset = getAIEndpointPreset(aiConnectionService.getDefaultEndpointId()) || AI_ENDPOINT_PRESETS[0];
   const [isLoading, setIsLoading] = useState(true);
-  const [endpointId, setEndpointId] = useState(defaultPreset.id);
+  const [apiUrl, setApiUrl] = useState(defaultPreset.url);
   const [apiKey, setApiKey] = useState('');
   const [model, setModel] = useState(defaultPreset.models[0] || '');
   const [showApiKey, setShowApiKey] = useState(false);
   const [savedConnection, setSavedConnection] = useState<AIConnectionConfig | null>(null);
-  const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
   const [saveState, setSaveState] = useState<SaveState>('idle');
   const [statusMessage, setStatusMessage] = useState<StatusMessage | null>(null);
-  const endpoint = getAIEndpointPreset(endpointId) || defaultPreset;
+  const matchedPreset = getAIEndpointPresetByUrl(apiUrl);
 
   useEffect(() => {
     let active = true;
     void aiConnectionService.load()
       .then(connection => {
-        if (!active) return;
+        if (!active || !connection) return;
         setSavedConnection(connection);
-        if (!connection) return;
-        const preset = getAIEndpointPreset(connection.endpointId);
-        if (!preset) return;
-        setEndpointId(preset.id);
-        setModel(connection.model);
+        setApiUrl(connection.apiUrl);
         setApiKey(connection.apiKey);
-        setHasUnsavedChanges(false);
+        setModel(connection.model);
       })
       .catch(error => {
         console.error('Failed to load AI connection:', error);
@@ -53,17 +54,9 @@ export default function Settings() {
     return () => { active = false; };
   }, []);
 
-  function handleEndpointChange(nextEndpointId: string) {
-    const nextEndpoint = getAIEndpointPreset(nextEndpointId);
-    if (!nextEndpoint) return;
-    setEndpointId(nextEndpoint.id);
-    setModel(nextEndpoint.models[0] || '');
-    setHasUnsavedChanges(true);
+  function markEdited() {
     setSaveState('idle');
     setStatusMessage(null);
-    if (savedConnection?.endpointId !== nextEndpoint.id) {
-      setApiKey('');
-    }
   }
 
   async function handleSave(event: FormEvent<HTMLFormElement>) {
@@ -82,22 +75,15 @@ export default function Settings() {
     setSaveState('saving');
     setStatusMessage(null);
     try {
-      const saved = await aiConnectionService.save({
-        endpointId: endpoint.id,
-        apiKey,
-        model,
-      });
+      const saved = await aiConnectionService.save({ apiUrl, apiKey, model });
       setSavedConnection(saved);
+      setApiUrl(saved.apiUrl);
       setApiKey(saved.apiKey);
       setModel(saved.model);
-      setHasUnsavedChanges(false);
 
       if (!user) {
         setSaveState('success');
-        setStatusMessage({
-          type: 'success',
-          text: '连接已保存在当前浏览器。登录后可立即测试连接。',
-        });
+        setStatusMessage({ type: 'success', text: '连接已保存在当前浏览器。' });
         return;
       }
 
@@ -107,16 +93,13 @@ export default function Settings() {
         setSaveState('error');
         setStatusMessage({
           type: 'error',
-          text: `连接已保存，但测试失败：${result.error}`,
+          text: `已保存，但连接失败。${result.error}`,
         });
         return;
       }
 
       setSaveState('success');
-      setStatusMessage({
-        type: 'success',
-        text: `连接成功，${saved.endpointLabel} 可正常返回内容。`,
-      });
+      setStatusMessage({ type: 'success', text: '连接成功。' });
     } catch (error) {
       setSaveState('error');
       setStatusMessage({
@@ -128,10 +111,7 @@ export default function Settings() {
 
   async function handleDelete() {
     if (!savedConnection) return;
-    const confirmed = window.confirm(
-      `确定要删除 ${savedConnection.endpointLabel} 的连接吗？\n\n` +
-      'API Key 和 Model 设置将从当前浏览器永久删除。',
-    );
+    const confirmed = window.confirm('确定要删除当前连接吗？API Key 和 Model 设置会从当前浏览器永久删除。');
     if (!confirmed) return;
 
     setSaveState('saving');
@@ -139,13 +119,12 @@ export default function Settings() {
     try {
       await aiConnectionService.remove();
       setSavedConnection(null);
+      setApiUrl(defaultPreset.url);
       setApiKey('');
-      setEndpointId(defaultPreset.id);
       setModel(defaultPreset.models[0] || '');
       setShowApiKey(false);
-      setHasUnsavedChanges(false);
       setSaveState('success');
-      setStatusMessage({ type: 'success', text: '连接与 API Key 已从当前浏览器删除。' });
+      setStatusMessage({ type: 'success', text: '连接已删除。' });
     } catch (error) {
       setSaveState('error');
       setStatusMessage({
@@ -170,55 +149,53 @@ export default function Settings() {
       />
 
       <header className="settings-header">
-        <div>
-          <h1>模型设置</h1>
-          <p>选择 API URL，填写 API Key 与 Model，即可在试用页使用自己的模型。</p>
-        </div>
-        <p className="settings-privacy-note">
-          <RiIcon icon="ri:lock-2-line" width={14} height={14} aria-hidden="true" />
-          API Key 保存在当前浏览器。在线试用和连接测试会经本站服务器转发给所选模型服务商。
-        </p>
+        <h1>模型设置</h1>
+        <p>连接你自己的 OpenAI 兼容 API 或 Anthropic API。</p>
       </header>
 
       <form className="connection-card" onSubmit={handleSave} aria-busy={isLoading || saveState === 'saving'}>
-        <div className="connection-card-head">
-          <div>
-            <span className="connection-kicker">个人模型连接</span>
-            <h2>三个设置，直接开始</h2>
-          </div>
-          <span className={`connection-state${savedConnection && !hasUnsavedChanges ? ' is-saved' : ''}`}>
-            {savedConnection
-              ? hasUnsavedChanges ? '有未保存更改' : '已保存'
-              : hasUnsavedChanges ? '未保存' : '未设置'}
-          </span>
-        </div>
-
         <div className="connection-fields">
           <div className="connection-field">
-            <label htmlFor="api-endpoint">API URL</label>
-            <select
+            <div className="field-label-row">
+              <label htmlFor="api-endpoint">API URL</label>
+              <span>填写基础地址</span>
+            </div>
+            <input
               id="api-endpoint"
-              value={endpoint.id}
-              onChange={event => handleEndpointChange(event.target.value)}
+              type="url"
+              list="api-url-suggestions"
+              value={apiUrl}
+              onChange={event => {
+                setApiUrl(event.target.value);
+                markEdited();
+              }}
+              placeholder="https://api.example.com/v1"
+              autoComplete="off"
+              autoCapitalize="none"
+              spellCheck={false}
+              inputMode="url"
+              required
               disabled={isLoading || saveState === 'saving'}
               className="connection-control"
-            >
-              {AI_ENDPOINT_PRESETS.map(preset => (
-                <option key={preset.id} value={preset.id}>
-                  {preset.label} · {preset.url}
-                </option>
-              ))}
-            </select>
-            <p className="field-helper">
-              当前地址：<code>{endpoint.url}</code>
-              <a href={endpoint.keyUrl} target="_blank" rel="noopener noreferrer">
-                获取 API Key <span aria-hidden="true">↗</span>
-              </a>
-            </p>
+            />
+            <datalist id="api-url-suggestions">
+              {AI_ENDPOINT_PRESETS
+                .filter(preset => COMMON_ENDPOINT_IDS.has(preset.id))
+                .map(preset => (
+                  <option key={preset.id} value={preset.url}>{preset.label}</option>
+                ))}
+            </datalist>
           </div>
 
           <div className="connection-field">
-            <label htmlFor="api-key">API Key</label>
+            <div className="field-label-row">
+              <label htmlFor="api-key">API Key</label>
+              {matchedPreset && (
+                <a href={matchedPreset.keyUrl} target="_blank" rel="noopener noreferrer">
+                  获取密钥 <span aria-hidden="true">↗</span>
+                </a>
+              )}
+            </div>
             <div className="secret-input-row">
               <input
                 id="api-key"
@@ -226,13 +203,13 @@ export default function Settings() {
                 value={apiKey}
                 onChange={event => {
                   setApiKey(event.target.value);
-                  setHasUnsavedChanges(true);
-                  setSaveState('idle');
-                  setStatusMessage(null);
+                  markEdited();
                 }}
-                placeholder={`输入 ${endpoint.label} API Key`}
+                placeholder="输入 API Key"
                 autoComplete="off"
+                autoCapitalize="none"
                 spellCheck={false}
+                required
                 disabled={isLoading || saveState === 'saving'}
                 className="connection-control"
               />
@@ -251,53 +228,56 @@ export default function Settings() {
                 />
               </button>
             </div>
-            <p className="field-helper">只保存在当前浏览器，不会写入账号或云端资料库。</p>
           </div>
 
           <div className="connection-field">
-            <label htmlFor="model-name">Model</label>
+            <div className="field-label-row">
+              <label htmlFor="model-name">Model</label>
+            </div>
             <input
               id="model-name"
               type="text"
-              list="model-suggestions"
               value={model}
               onChange={event => {
                 setModel(event.target.value);
-                setHasUnsavedChanges(true);
-                setSaveState('idle');
-                setStatusMessage(null);
+                markEdited();
               }}
-              placeholder="输入模型 ID"
+              placeholder="输入服务商提供的模型 ID"
               autoComplete="off"
+              autoCapitalize="none"
               spellCheck={false}
+              required
               disabled={isLoading || saveState === 'saving'}
               className="connection-control"
             />
-            <datalist id="model-suggestions">
-              {endpoint.models.map(modelId => <option key={modelId} value={modelId} />)}
-            </datalist>
-            <p className="field-helper">可以直接输入服务商提供的任何模型 ID。</p>
           </div>
         </div>
 
-        <div className="connection-actions">
-          <button
-            type="submit"
-            className="btn-primary connection-save"
-            disabled={isLoading || saveState === 'saving'}
-          >
-            {saveLabel}
-          </button>
-          {savedConnection && (
+        <div className="connection-footer">
+          <div className="connection-actions">
             <button
-              type="button"
-              className="btn-danger connection-delete"
-              onClick={handleDelete}
-              disabled={saveState === 'saving'}
+              type="submit"
+              className="btn-primary connection-save"
+              disabled={isLoading || saveState === 'saving'}
             >
-              删除连接
+              {saveLabel}
             </button>
-          )}
+            {savedConnection && (
+              <button
+                type="button"
+                className="connection-delete"
+                onClick={handleDelete}
+                disabled={saveState === 'saving'}
+              >
+                删除连接
+              </button>
+            )}
+          </div>
+
+          <p className="connection-note">
+            <RiIcon icon="ri:lock-2-line" width={14} height={14} aria-hidden="true" />
+            API Key 只保存在当前浏览器，测试与试用请求会经本站转发。
+          </p>
         </div>
 
         {statusMessage && (
@@ -309,14 +289,6 @@ export default function Settings() {
           </p>
         )}
       </form>
-
-      <aside className="settings-help" aria-labelledby="settings-help-title">
-        <RiIcon icon="ri:information-line" width={17} height={17} aria-hidden="true" />
-        <div>
-          <h2 id="settings-help-title">模型返回错误时</h2>
-          <p>先确认 Model 仍由服务商提供，再检查 API Key 是否具有该模型的权限。URL 会与所选预设绑定，避免请求发送到未验证的地址。</p>
-        </div>
-      </aside>
     </div>
   );
 }
