@@ -65,7 +65,7 @@ export default function About() {
 
       <header className="about-header">
         <div className="eyebrow-label">
-          <RiIcon icon="ri:shield-check-line" width={14} height={14} />
+          <RiIcon icon="ri:shield-check-line" width={ICON_SIZE.sm} height={ICON_SIZE.sm} />
           <span>收录标准 · 使用说明</span>
         </div>
         <h1 className="about-title">关于 Prompt Kit</h1>
@@ -74,11 +74,11 @@ export default function About() {
         </p>
         <div className="about-primary-actions">
           <Link to="/prompts" className="action-btn btn-primary-cta">
-            <RiIcon icon="ri:book-shelf-line" width={16} height={16} />
+            <RiIcon icon="ri:book-shelf-line" width={ICON_SIZE.md} height={ICON_SIZE.md} />
             <span>浏览指令库</span>
           </Link>
           <Link to="/dashboard" className="action-btn btn-secondary-cta">
-            <RiIcon icon="ri:search-line" width={16} height={16} />
+            <RiIcon icon="ri:search-line" width={ICON_SIZE.md} height={ICON_SIZE.md} />
             <span>首页搜索</span>
           </Link>
         </div>
@@ -104,7 +104,7 @@ export default function About() {
         <div className="usage-mode-grid">
           {usageModes.map(mode => (
             <article className="usage-mode-card" key={mode.title}>
-              <span className="usage-mode-icon"><RiIcon icon={mode.icon} width={20} height={20} /></span>
+              <span className="usage-mode-icon"><RiIcon icon={mode.icon} width={ICON_SIZE.lg} height={ICON_SIZE.lg} /></span>
               <h3>{mode.title}</h3><p>{mode.description}</p>
             </article>
           ))}
@@ -130,14 +130,14 @@ export default function About() {
         </div>
         <div className="secondary-links">
           <a href="https://github.com/James5-cell/prompt-kit" target="_blank" rel="noopener noreferrer">
-            <RiIcon icon="ri:github-line" width={18} height={18} />
+            <RiIcon icon="ri:github-line" width={ICON_SIZE.lg} height={ICON_SIZE.lg} />
             <span><strong>GitHub 源码</strong><small>查看实现与更新记录</small></span>
-            <RiIcon icon="ri:arrow-right-up-line" width={14} height={14} />
+            <RiIcon icon="ri:arrow-right-up-line" width={ICON_SIZE.sm} height={ICON_SIZE.sm} />
           </a>
           <a href="/llms.txt" target="_blank" rel="noopener noreferrer">
-            <RiIcon icon="ri:file-text-line" width={18} height={18} />
+            <RiIcon icon="ri:file-text-line" width={ICON_SIZE.lg} height={ICON_SIZE.lg} />
             <span><strong>机器可读索引</strong><small>llms.txt · 面向 AI 搜索与检索</small></span>
-            <RiIcon icon="ri:arrow-right-up-line" width={14} height={14} />
+            <RiIcon icon="ri:arrow-right-up-line" width={ICON_SIZE.sm} height={ICON_SIZE.sm} />
           </a>
         </div>
         <p className="privacy-note">API Key 保存在浏览器本地；除非主动运行指令，否则不会发送到外部模型服务。</p>

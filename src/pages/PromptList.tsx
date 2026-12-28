@@ -1,3 +1,5 @@
+import breakpoints from '../design/breakpoints.json';
+import { ICON_SIZE } from '../config/iconSizes';
 import { promptSearchScore } from '../utils/promptSearch';
 import { canTryPrompt, getUsageMode, USAGE_LABELS } from '../utils/promptUsage';
 import { getPromptSummary } from '../utils/promptDisplay';
@@ -192,11 +194,11 @@ export default function PromptList() {
   // expanded on desktop. Track the breakpoint so ARIA state stays accurate.
   const [filtersOpen, setFiltersOpen]         = useState(false);
   const [isMobileViewport, setIsMobileViewport] = useState(
-    () => typeof window !== 'undefined' && window.matchMedia('(max-width: 768px)').matches
+    () => typeof window !== 'undefined' && window.matchMedia(`(width < ${breakpoints.s}px)`).matches
   );
 
   useEffect(() => {
-    const mq = window.matchMedia('(max-width: 768px)');
+    const mq = window.matchMedia(`(width < ${breakpoints.s}px)`);
     const applyViewport = () => setIsMobileViewport(mq.matches);
     applyViewport();
     mq.addEventListener('change', applyViewport);
@@ -549,7 +551,7 @@ export default function PromptList() {
         {isAdmin ? (
           <div className="header-actions">
             <Link to="/prompts/new" className="btn-primary">
-              <Plus size={14} style={{ marginRight: '4px' }} /> 新增指令
+              <Plus size={ICON_SIZE.sm} style={{ marginRight: "var(--space-050)" }} /> 新增指令
             </Link>
           </div>
         ) : null}
@@ -559,7 +561,7 @@ export default function PromptList() {
       <div className="library-toolbar">
         <div className="search-bar-container">
           <div className="search-input-wrapper">
-            <Search size={16} className="search-icon" />
+            <Search size={ICON_SIZE.md} className="search-icon" />
             <input
               id="library-search"
               type="text"
@@ -627,13 +629,13 @@ export default function PromptList() {
               }
               onClick={() => setFiltersOpen(open => !open)}
             >
-              <SlidersHorizontal size={15} className="filter-toggle-icon" aria-hidden="true" />
+              <SlidersHorizontal size={ICON_SIZE.md} className="filter-toggle-icon" aria-hidden="true" />
               <span className="filter-toggle-label">篩選條件</span>
               <span className={`filter-toggle-summary ${isFilterActive ? 'is-active' : ''}`}>
                 {isFilterActive ? `已選 ${activeFilterCount} 項` : '分類、使用條件與標籤'}
               </span>
               <ChevronDown
-                size={16}
+                size={ICON_SIZE.md}
                 className={`filter-toggle-chevron ${filtersExpanded ? 'is-open' : ''}`}
                 aria-hidden="true"
               />
@@ -669,7 +671,7 @@ export default function PromptList() {
                   aria-pressed={!selectedCategory}
                   onClick={() => updateFilters(null, activeTagNames)}
                 >
-                  <BookOpen size={13} /> 全部
+                  <BookOpen size={ICON_SIZE.sm} /> 全部
                 </button>
                 {uniqueCategories.sort().map(cat => {
                   const meta = getPromptCategoryMeta(cat);
@@ -682,7 +684,7 @@ export default function PromptList() {
                       aria-pressed={isActive}
                       onClick={() => updateFilters(cat, activeTagNames)}
                     >
-                      <RiIcon icon={meta.icon} width={13} height={13} style={{ color: meta.color }} />
+                      <RiIcon icon={meta.icon} width={ICON_SIZE.sm} height={ICON_SIZE.sm} style={{ color: meta.color }} />
                       {meta.label}
                     </button>
                   );
@@ -703,7 +705,7 @@ export default function PromptList() {
                   onClick={() => setShowAllTags(open => !open)}
                 >
                   {showAllTags ? '收合標籤' : `更多標籤 (${Math.max(0, hiddenTagCount)})`}
-                  <ChevronDown className={showAllTags ? 'is-open' : ''} size={13} />
+                  <ChevronDown className={showAllTags ? 'is-open' : ''} size={ICON_SIZE.sm} />
                 </button> : null}
               </div>
               <div className={`tag-chips-inline ${showAllTags ? 'is-expanded' : ''}`}>
@@ -721,7 +723,7 @@ export default function PromptList() {
                       }
                       onClick={() => toggleTagName(tag.name)}
                     >
-                      {isSelected && <Check size={10} aria-hidden="true" />}
+                      {isSelected && <Check size={ICON_SIZE.xs} aria-hidden="true" />}
                       {tag.name}
                       <span className="tag-chip-count">{tag.count}</span>
                     </button>
@@ -742,35 +744,35 @@ export default function PromptList() {
             {searchQuery && (
               <button type="button" className="active-filter-chip" onClick={removeSearch}>
                 搜尋：{searchQuery}
-                <X size={12} aria-hidden="true" />
+                <X size={ICON_SIZE.xs} aria-hidden="true" />
                 <span className="sr-only">移除搜尋條件</span>
               </button>
             )}
             {selectedAdminStatus !== 'all' && (
               <button type="button" className="active-filter-chip" onClick={removeAdminStatus}>
                 狀態：{ADMIN_STATUS_META[selectedAdminStatus].label}
-                <X size={12} aria-hidden="true" />
+                <X size={ICON_SIZE.xs} aria-hidden="true" />
                 <span className="sr-only">移除發佈狀態條件</span>
               </button>
             )}
             {selectedCategory && (
               <button type="button" className="active-filter-chip" onClick={removeCategory}>
                 {getPromptCategoryMeta(selectedCategory).label}
-                <X size={12} aria-hidden="true" />
+                <X size={ICON_SIZE.xs} aria-hidden="true" />
                 <span className="sr-only">移除分類條件</span>
               </button>
             )}
             {selectedUsage !== 'all' && (
               <button type="button" className="active-filter-chip" onClick={removeUsage}>
                 {USAGE_LABELS[selectedUsage as keyof typeof USAGE_LABELS] ?? selectedUsage}
-                <X size={12} aria-hidden="true" />
+                <X size={ICON_SIZE.xs} aria-hidden="true" />
                 <span className="sr-only">移除使用條件</span>
               </button>
             )}
             {activeTagNames.map(tagName => (
               <button key={tagName} type="button" className="active-filter-chip" onClick={() => removeTag(tagName)}>
                 #{tagName}
-                <X size={12} aria-hidden="true" />
+                <X size={ICON_SIZE.xs} aria-hidden="true" />
                 <span className="sr-only">移除標籤 {tagName}</span>
               </button>
             ))}
@@ -793,13 +795,13 @@ export default function PromptList() {
             onClick={() => setStatusFeedback(null)}
             aria-label="關閉狀態提示"
           >
-            <X size={14} aria-hidden="true" />
+            <X size={ICON_SIZE.sm} aria-hidden="true" />
           </button>
         </div>
       )}
 
       {loadError && (
-        <div className="library-load-error mb-4 rounded-lg border border-amber-700 p-3 text-amber-200">
+        <div className="library-load-error mb-4 rounded-lg border border-warning/35 p-3 text-warning">
           <p role="alert">{loadError}</p>
           <button type="button" className="btn-secondary library-retry" onClick={() => {
             document.getElementById('library-search')?.focus({ preventScroll: true });
@@ -808,7 +810,7 @@ export default function PromptList() {
         </div>
       )}
       {/* ── Row 4: Grid of Collapsible Cards ───────────────────── */}
-      <div className="prompts-grid" key={selectedCategory ?? 'all'}>
+      <div className="design-card-grid" key={selectedCategory ?? 'all'}>
         {loadError || isLoading || isAdminScopePending ? null : filteredPrompts.length > 0 ? (
           filteredPrompts.map(prompt => {
             const categoryMeta = getPromptCategoryMeta(prompt.category);
@@ -833,9 +835,9 @@ export default function PromptList() {
                     >
                       <RiIcon
                         icon={categoryMeta.icon}
-                        width={10}
-                        height={10}
-                        style={{ marginRight: '4px', verticalAlign: 'middle' }}
+                        width={ICON_SIZE.xs}
+                        height={ICON_SIZE.xs}
+                        style={{ marginRight: "var(--space-050)", verticalAlign: 'middle' }}
                       />
                       {categoryMeta.label}
                     </span>
@@ -862,18 +864,18 @@ export default function PromptList() {
                           setOpenStatusMenuId(current => current === prompt.id ? null : prompt.id);
                         }}
                       >
-                        <AdminStatusIcon size={12} strokeWidth={2.2} aria-hidden="true" />
+                        <AdminStatusIcon size={ICON_SIZE.xs} strokeWidth={2.2} aria-hidden="true" />
                         <span>{adminStatus.label}</span>
                         {updatingStatusId === prompt.id ? (
                           <LoaderCircle
-                            size={12}
+                            size={ICON_SIZE.xs}
                             strokeWidth={2.2}
                             className="admin-status-control-spinner"
                             aria-hidden="true"
                           />
                         ) : (
                           <ChevronDown
-                            size={11}
+                            size={ICON_SIZE.xs}
                             strokeWidth={2.4}
                             className={`admin-status-control-chevron ${openStatusMenuId === prompt.id ? 'is-open' : ''}`}
                             aria-hidden="true"
@@ -906,7 +908,7 @@ export default function PromptList() {
                                 }}
                               >
                                 <span className="admin-status-menu-option-icon">
-                                  <OptionIcon size={14} strokeWidth={2.2} aria-hidden="true" />
+                                  <OptionIcon size={ICON_SIZE.sm} strokeWidth={2.2} aria-hidden="true" />
                                 </span>
                                 <span className="admin-status-menu-option-copy">
                                   <strong>{meta.label}</strong>
@@ -914,7 +916,7 @@ export default function PromptList() {
                                 </span>
                                 {isSelected && (
                                   <Check
-                                    size={14}
+                                    size={ICON_SIZE.sm}
                                     strokeWidth={2.4}
                                     className="admin-status-menu-check"
                                     aria-hidden="true"
@@ -982,8 +984,8 @@ export default function PromptList() {
                     aria-label={showEditor ? '編輯指令' : '查看指令詳情'}
                     title={showEditor ? '編輯指令' : '查看指令詳情'}
                   >
-                    <Eye size={15} aria-hidden="true" />
-                    <span style={{ marginLeft: '4px' }}>{showEditor ? '編輯指令' : '查看詳情'}</span>
+                    <Eye size={ICON_SIZE.md} aria-hidden="true" />
+                    <span style={{ marginLeft: "var(--space-050)" }}>{showEditor ? '編輯指令' : '查看詳情'}</span>
                   </button>
 
                   <div className="prompt-actions-group">
@@ -997,7 +999,7 @@ export default function PromptList() {
                       title="線上試用"
                       aria-label="線上試用此指令"
                     >
-                      <Zap size={15} aria-hidden="true" />
+                      <Zap size={ICON_SIZE.md} aria-hidden="true" />
                       <span>試用</span>
                     </Link>}
                     <button
@@ -1007,8 +1009,8 @@ export default function PromptList() {
                       aria-label={copiedId === prompt.id ? '已複製指令內容' : '複製指令內容'}
                     >
                       {copiedId === prompt.id
-                        ? <Check size={15} className="text-success" aria-hidden="true" />
-                        : <CopyIcon size={15} aria-hidden="true" />}
+                        ? <Check size={ICON_SIZE.md} className="text-success" aria-hidden="true" />
+                        : <CopyIcon size={ICON_SIZE.md} aria-hidden="true" />}
                       <span>{copiedId === prompt.id ? '已複製' : '複製'}</span>
                     </button>
                     {isAdmin && (
@@ -1022,7 +1024,7 @@ export default function PromptList() {
                       aria-pressed={!!prompt.favorite}
                     >
                       <Star
-                        size={15}
+                        size={ICON_SIZE.md}
                         fill={prompt.favorite ? 'var(--warning)' : 'none'}
                         style={prompt.favorite ? { color: 'var(--warning)' } : undefined}
                         aria-hidden="true"
@@ -1036,7 +1038,7 @@ export default function PromptList() {
                         title="刪除指令"
                         aria-label="刪除指令"
                       >
-                        <Trash2 size={15} aria-hidden="true" />
+                        <Trash2 size={ICON_SIZE.md} aria-hidden="true" />
                       </button>
                     )}
                   </div>
@@ -1045,7 +1047,7 @@ export default function PromptList() {
             );
           })
         ) : (
-          <div className="empty-state card-base" style={{ padding: '60px 20px', borderStyle: 'dashed' }}>
+          <div className="empty-state catalog-empty-state card-base">
             {isFilterActive ? (
               <div>
                 <p>目前篩選條件下沒有符合的指令</p>

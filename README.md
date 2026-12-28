@@ -45,12 +45,15 @@ npm run typecheck
 npm run typecheck:api
 npm run lint
 npm run test:build
+npm run check:design
 npm run build:offline
 ```
 
 `typecheck:api` is independent of the browser TypeScript project. It checks the current Vercel Web Fetch handlers and the Node-style platform configuration handler.
 
 The GitHub Actions workflow runs these checks on pull requests and pushes to `main`. It does not use deployment credentials and does not deploy.
+
+For frontend changes, follow [DESIGN.md](./DESIGN.md) and the [project design skill](./.agents/skills/prompt-kit-design/SKILL.md). Run `npx playwright install --only-shell chromium` once and then `npm run check:visual` to render the fixture routes locally. CI uploads its rendered screenshots as a workflow artifact.
 
 ## Public prompt contract
 

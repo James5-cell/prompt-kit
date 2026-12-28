@@ -99,13 +99,13 @@
 @keyframes pk-bubble-rattle { 0%,100% { transform: rotate(4deg); } 32% { transform: rotate(-4deg) translateX(-2px); } 68% { transform: rotate(9deg) translateX(2px); } }
 @keyframes pk-draft-spark { 0%,100% { transform: scale(.88) rotate(0); opacity: .58; filter: drop-shadow(0 0 0 transparent); } 35% { transform: scale(1.08) rotate(4deg); opacity: 1; filter: drop-shadow(0 0 7px rgba(0,229,255,.48)); } 70% { transform: scale(.98) rotate(-3deg); opacity: .86; } }
 
-@media (min-width: 768px) {
+@media (--from-m) {
   .pk-mascot-dock { --pk-rest-offset: 91px; --pk-peek-offset: 77px; --pk-hidden-offset: 176px; width: 132px; height: 145px; }
 }
 
 /* Purely decorative: hide on small screens so it never covers text or
    intercepts taps. Desktop rendering and motion logic are unchanged. */
-@media (max-width: 768px) {
+@media (--below-m) {
   .pk-mascot-dock { display: none !important; }
 }
 

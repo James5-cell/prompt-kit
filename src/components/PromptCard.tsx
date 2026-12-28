@@ -1,3 +1,4 @@
+import { ICON_SIZE } from '../config/iconSizes';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Copy, Zap, Star } from 'lucide-react';
@@ -54,14 +55,14 @@ export default function PromptCard({ prompt, isAdmin = false, returnTo, category
     <article className="prompt-summary-card">
       <div className="prompt-summary-card-head">
         <span className="inline-flex items-center gap-2">
-          {categoryIcon && <RiIcon icon={categoryIcon} width={16} style={{ color: categoryColor }} />}
+          {categoryIcon && <RiIcon icon={categoryIcon} width={ICON_SIZE.md} style={{ color: categoryColor }} />}
           {categoryLabel || prompt.category || '通用'}
         </span>
         <span className={`prompt-usage-pill ${canTry ? 'is-trialable' : 'is-external'}`}>
           {USAGE_LABELS[mode]}
         </span>
         {isAdmin && onFavorite && <button type="button" className="prompt-summary-star" aria-label={prompt.favorite ? '取消首页推荐' : '加星并加入首页推荐'} aria-pressed={!!prompt.favorite} disabled={saving} onClick={toggleStar}>
-          <Star size={18} className={prompt.favorite ? 'text-amber-300' : 'text-zinc-400'} fill={prompt.favorite ? 'currentColor' : 'none'} />
+          <Star size={ICON_SIZE.lg} className={prompt.favorite ? 'text-warning' : 'text-muted'} fill={prompt.favorite ? 'currentColor' : 'none'} />
         </button>}
       </div>
       <h3 className="prompt-summary-title"><Link to={detailUrl} state={linkState}>{prompt.title}</Link></h3>
@@ -71,10 +72,10 @@ export default function PromptCard({ prompt, isAdmin = false, returnTo, category
         {hiddenTagCount > 0 && <span className="prompt-summary-more">+{hiddenTagCount}</span>}
       </div>
       <div className="flex-1" />
-      {error && <p role="alert" className="mt-3 text-sm text-red-300">{error}</p>}
+      {error && <p role="alert" className="mt-3 text-sm text-danger">{error}</p>}
       <div className="prompt-summary-actions">
-        <button onClick={copy} className="prompt-summary-copy"><Copy size={15} />{copied ? '已复制' : '复制完整指令'}</button>
-        {canTry ? <button onClick={() => onTest(prompt)} className="prompt-summary-trial"><Zap size={15} />{mode === 'text' ? '填写文本并试用' : '立即试用'}</button> : <Link to={detailUrl} state={linkState} className="prompt-summary-trial">查看详情</Link>}
+        <button onClick={copy} className="prompt-summary-copy"><Copy size={ICON_SIZE.md} />{copied ? '已复制' : '复制完整指令'}</button>
+        {canTry ? <button onClick={() => onTest(prompt)} className="prompt-summary-trial"><Zap size={ICON_SIZE.md} />{mode === 'text' ? '填写文本并试用' : '立即试用'}</button> : <Link to={detailUrl} state={linkState} className="prompt-summary-trial">查看详情</Link>}
       </div>
     </article>
   );

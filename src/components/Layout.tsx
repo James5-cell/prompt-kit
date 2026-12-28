@@ -101,13 +101,13 @@ export default function Layout({ children }: LayoutProps) {
         </div>
       </main>
 
-      <footer className="border-t border-zinc-800/70 px-4 py-6 text-center text-xs text-zinc-400">
-        <nav aria-label="页脚导航" className="mx-auto flex max-w-6xl flex-wrap items-center justify-center gap-x-5 gap-y-2">
-          <Link to="/prompts" className="hover:text-zinc-200">全部指令</Link>
-          <Link to="/about" className="hover:text-zinc-200">关于与收录标准</Link>
-          <a href="/llms.txt" className="hover:text-zinc-200">llms.txt</a>
-          <a href="/llms-full.txt" className="hover:text-zinc-200">llms-full.txt</a>
-          <a href="/sitemap.xml" className="hover:text-zinc-200">Sitemap</a>
+      <footer className="border-t border-line/70 px-4 py-6 text-center text-xs text-muted">
+        <nav aria-label="页脚导航" className="mx-auto flex max-w-wide flex-wrap items-center justify-center gap-x-5 gap-y-2">
+          <Link to="/prompts" className="hover:text-body">全部指令</Link>
+          <Link to="/about" className="hover:text-body">关于与收录标准</Link>
+          <a href="/llms.txt" className="hover:text-body">llms.txt</a>
+          <a href="/llms-full.txt" className="hover:text-body">llms-full.txt</a>
+          <a href="/sitemap.xml" className="hover:text-body">Sitemap</a>
         </nav>
       </footer>
     </div>

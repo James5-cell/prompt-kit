@@ -1,3 +1,4 @@
+import { ICON_SIZE } from '../config/iconSizes';
 import { useEffect, useState, type FormEvent } from 'react';
 import { Icon as RiIcon } from '@iconify/react';
 import {
@@ -222,8 +223,8 @@ export default function Settings() {
               >
                 <RiIcon
                   icon={showApiKey ? 'ri:eye-off-line' : 'ri:eye-line'}
-                  width={18}
-                  height={18}
+                  width={ICON_SIZE.lg}
+                  height={ICON_SIZE.lg}
                   aria-hidden="true"
                 />
               </button>
@@ -275,7 +276,7 @@ export default function Settings() {
           </div>
 
           <p className="connection-note">
-            <RiIcon icon="ri:lock-2-line" width={14} height={14} aria-hidden="true" />
+            <RiIcon icon="ri:lock-2-line" width={ICON_SIZE.sm} height={ICON_SIZE.sm} aria-hidden="true" />
             API Key 只保存在当前浏览器，测试与试用请求会经本站转发。
           </p>
         </div>

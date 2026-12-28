@@ -45,3 +45,21 @@ jobs:
 
       - name: Offline production build
         run: npm run build:offline
+
+      - name: Check design tokens
+        run: npm run check:design
+
+      - name: Install visual check browser
+        run: npx playwright install --with-deps --only-shell chromium
+
+      - name: Render responsive UI checks
+        run: npm run check:visual
+
+      - name: Upload visual review screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: prompt-kit-visual-review
+          path: node_modules/.cache/prompt-kit/visual/*.png
+          if-no-files-found: ignore
+          retention-days: 7

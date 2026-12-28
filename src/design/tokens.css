@@ -1,0 +1,175 @@
+/* Prompt Kit tokens. Atlassian spacing and grid guidance, with the Prompt Kit palette. */
+:root {
+  --bg: #050508;
+  --surface: #0c0e14;
+  --surface-hover: #131722;
+  --surface-2: #161b26;
+  --border: #242832;
+  --border-strong: #3a4351;
+  --border-control: #5f6b7a;
+  --text: #f8fafc;
+  --text-muted: #94a3b8;
+  --text-faint: #8492a6;
+  --primary: #00e5ff;
+  --primary-hover: #80f0ff;
+  --primary-muted: rgba(0, 229, 255, 0.08);
+  --success: #00ff87;
+  --warning: #ffb300;
+  --danger: #ff7871;
+  --color-dev: #00f2fe;
+  --color-dev-bg: rgba(0, 242, 254, 0.08);
+  --color-dev-glow: rgba(0, 242, 254, 0.15);
+  --color-finance: #00ff87;
+  --color-finance-bg: rgba(0, 255, 135, 0.08);
+  --color-finance-glow: rgba(0, 255, 135, 0.15);
+  --color-writing: #ff7b00;
+  --color-writing-bg: rgba(255, 123, 0, 0.08);
+  --color-writing-glow: rgba(255, 123, 0, 0.15);
+  --color-thinking: #bf5af2;
+  --color-thinking-bg: rgba(191, 90, 242, 0.08);
+  --color-thinking-glow: rgba(191, 90, 242, 0.15);
+  --color-learning: #a5b4fc;
+  --color-learning-bg: rgba(99, 102, 241, 0.08);
+  --color-learning-glow: rgba(99, 102, 241, 0.15);
+  --color-tools: #06b6d4;
+  --color-tools-bg: rgba(6, 182, 212, 0.08);
+  --color-tools-glow: rgba(6, 182, 212, 0.15);
+  --color-translation: #ff2a85;
+  --color-translation-bg: rgba(255, 42, 133, 0.08);
+  --color-translation-glow: rgba(255, 42, 133, 0.15);
+
+  --text-strong: #fff;
+  --ink: #06131a;
+  --overlay-subtle: rgb(255 255 255 / 4%);
+  --overlay-hover: rgb(255 255 255 / 8%);
+  --overlay-selected: rgb(255 255 255 / 14%);
+  --scrim: rgb(0 0 0 / 68%);
+
+  --font-display: Outfit, -apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif;
+  --font-sans: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+  --type-caption: 0.6875rem;
+  --type-label: 0.75rem;
+  --type-body: 0.875rem;
+  --type-body-large: 1rem;
+  --type-heading-xs: 1rem;
+  --type-heading-sm: 1.25rem;
+  --type-heading-md: 1.5rem;
+  --type-heading-lg: 1.75rem;
+  --type-heading-xl: 2rem;
+  --type-display: 2.5rem;
+  --type-hero: 3rem;
+  --leading-tight: 1.2;
+  --leading-heading: 1.3;
+  --leading-label: 1.4;
+  --leading-body: 1.5;
+  --leading-reading: 1.65;
+  --weight-regular: 400;
+  --weight-medium: 500;
+  --weight-semibold: 600;
+  --weight-bold: 700;
+  --weight-heavy: 800;
+
+  --space-025: 0.125rem;
+  --space-050: 0.25rem;
+  --space-075: 0.375rem;
+  --space-100: 0.5rem;
+  --space-150: 0.75rem;
+  --space-200: 1rem;
+  --space-250: 1.25rem;
+  --space-300: 1.5rem;
+  --space-400: 2rem;
+  --space-500: 2.5rem;
+  --space-600: 3rem;
+  --space-800: 4rem;
+  --space-1000: 5rem;
+
+  --radius-xxs: 0.25rem;
+  --radius-xs: 0.375rem;
+  --radius-sm: 0.5rem;
+  --radius-md: 0.75rem;
+  --radius-lg: 1rem;
+  --radius-full: 9999px;
+
+  --layer-dialog: 1000;
+  --elevation-raised: 0 2px 8px rgb(0 0 0 / 28%);
+  --elevation-overlay: 0 12px 32px rgb(0 0 0 / 44%);
+  --elevation-dialog: 0 20px 48px rgb(0 0 0 / 56%);
+  --focus-ring: 0 0 0 2px rgb(0 229 255 / 28%);
+  --glow-primary: 0 0 18px rgb(0 229 255 / 14%);
+  --glow-success: 0 0 18px rgb(0 255 135 / 14%);
+
+  --layout-wide: 1296px;
+  --layout-narrow: 864px;
+  --layout-reading: 70ch;
+  --grid-columns: 2;
+  --grid-gutter: var(--space-150);
+  --grid-margin: var(--space-200);
+  --control-compact: var(--size-32);
+  --control-default: var(--size-40);
+  --control-touch: var(--size-44);
+  --header-height: var(--size-104);
+
+  --size-2: 0.125rem;
+  --size-4: 0.25rem;
+  --size-6: 0.375rem;
+  --size-8: 0.5rem;
+  --size-10: 0.625rem;
+  --size-12: 0.75rem;
+  --size-14: 0.875rem;
+  --size-16: 1rem;
+  --size-20: 1.25rem;
+  --size-24: 1.5rem;
+  --size-28: 1.75rem;
+  --size-32: 2rem;
+  --size-36: 2.25rem;
+  --size-40: 2.5rem;
+  --size-44: 2.75rem;
+  --size-48: 3rem;
+  --size-56: 3.5rem;
+  --size-64: 4rem;
+  --size-72: 4.5rem;
+  --size-80: 5rem;
+  --size-96: 6rem;
+  --size-104: 6.5rem;
+  --size-112: 7rem;
+  --size-128: 8rem;
+  --size-144: 9rem;
+  --size-160: 10rem;
+  --size-176: 11rem;
+  --size-192: 12rem;
+  --size-208: 13rem;
+  --size-216: 13.5rem;
+  --size-224: 14rem;
+  --size-240: 15rem;
+  --size-256: 16rem;
+  --size-288: 18rem;
+  --size-320: 20rem;
+  --size-352: 22rem;
+  --size-384: 24rem;
+  --size-400: 25rem;
+  --size-432: 27rem;
+  --size-480: 30rem;
+  --size-512: 32rem;
+  --size-560: 35rem;
+  --size-640: 40rem;
+  --size-672: 42rem;
+  --size-720: 45rem;
+  --size-768: 48rem;
+}
+
+@media (--from-xs) {
+  :root { --grid-columns: 6; }
+}
+
+@media (--from-s) {
+  :root { --header-height: var(--size-64); }
+}
+
+@media (--from-m) {
+  :root {
+    --grid-columns: 12;
+    --grid-gutter: var(--space-200);
+    --grid-margin: var(--space-400);
+  }
+}

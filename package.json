@@ -29,7 +29,9 @@
     "predev": "node scripts/generate-icons.mjs",
     "test:trial": "node scripts/test-prompt-usage.mjs && node scripts/test-ai-stream.mjs",
     "test": "npm run test:trial && npm run test:build && node scripts/test-prompt-backup.mjs && node scripts/test-platform-boundaries.mjs && node scripts/test-tag-filter.mjs && node scripts/check-mascot-performance.mjs",
-    "test:rules": "firebase emulators:exec --project demo-prompt-kit --only auth,firestore \"node scripts/test-firestore-rules.mjs\""
+    "test:rules": "firebase emulators:exec --project demo-prompt-kit --only auth,firestore \"node scripts/test-firestore-rules.mjs\"",
+    "check:design": "node scripts/check-design-tokens.mjs",
+    "check:visual": "node scripts/check-visual.mjs"
   },
   "dependencies": {
     "@ai-sdk/anthropic": "^3.0.75",
@@ -63,6 +65,7 @@
     "eslint-plugin-react-hooks": "^7.0.1",
     "eslint-plugin-react-refresh": "^0.4.24",
     "globals": "^16.5.0",
+    "playwright": "^1.66.1",
     "typescript": "~5.9.3",
     "typescript-eslint": "^8.46.4",
     "vite": "^7.2.4"

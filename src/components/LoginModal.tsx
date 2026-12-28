@@ -1,5 +1,7 @@
+import { ICON_SIZE } from '../config/iconSizes';
 import { useEffect, useRef, useState, useId } from 'react';
-import { X, LogIn } from 'lucide-react';
+import { createPortal } from 'react-dom';
+import { X, LogIn, LockKeyhole } from 'lucide-react';
 import { useAuth } from '../auth/AuthContext';
 import './LoginModal.css';
 
@@ -72,20 +74,21 @@ export default function LoginModal({
     }
   };
 
-  return (
+  return createPortal(
     <div className="login-modal-overlay" onClick={handleBackdropClick}>
       <div className="login-modal-card" ref={modalRef} role="dialog" aria-modal="true" aria-labelledby={titleId} aria-describedby={descriptionId}>
         <button className="login-modal-close" onClick={onClose} aria-label="关闭登录窗口">
-          <X size={18} />
+          <X size={ICON_SIZE.lg} />
         </button>
-        <div className="login-modal-icon">🔒</div>
+        <div className="login-modal-icon"><LockKeyhole size={ICON_SIZE.xl} aria-hidden="true" /></div>
         <h2 id={titleId} className="login-modal-title">{title}</h2>
         <p id={descriptionId} className="login-modal-desc">{description}</p>
-        {error && <p role="alert" className="text-red-400 text-sm">{error}</p>}
+        {error && <p role="alert" className="text-danger text-sm">{error}</p>}
         <button className="login-modal-btn" disabled={busy} onClick={handleLogin}>
-          <LogIn size={16} /> {busy ? '正在登录…' : '使用 Google 登录'}
+          <LogIn size={ICON_SIZE.md} /> {busy ? '正在登录…' : '使用 Google 登录'}
         </button>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

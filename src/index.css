@@ -7,73 +7,10 @@
 }
 
 :root {
-  /* Obsidian Warp/Raycast Style Colors */
-  --bg: #050508;                         /* 真暗黑底色，营造无边框一体感 */
-  --surface: #0c0e14;                    /* 主面板/卡片背景，深炭灰色 */
-  --surface-hover: #131722;              /* Hover 卡片背景 */
-  --surface-2: #161b26;                  /* 输入框等次级背景 */
-  --border: rgba(255, 255, 255, 0.05);   /* 超薄半透明边框 */
-  --border-strong: rgba(255, 255, 255, 0.12); /* 悬浮/聚焦边框 */
-  
-  --text: #f8fafc;                       /* 纯白主字 */
-  --text-muted: #94a3b8;                 /* 钛灰次级字 */
-  --text-faint: #8492a6;                 /* 辅助字 */
-  
-  --primary: #00e5ff;                    /* 极光青，品牌主强调色 */
-  --primary-hover: #00b8d4;
-  --primary-muted: rgba(0, 229, 255, 0.08);
-
-  --success: #00ff87;                    /* 荧光绿 */
-  --warning: #ffb300;                    /* 琥珀黄 */
-  --danger: #ff453a;                     /* 警示红 */
-
-  /* Category Specific Themes & Gradients */
-  --color-dev: #00f2fe;
-  --color-dev-bg: rgba(0, 242, 254, 0.08);
-  --color-dev-glow: rgba(0, 242, 254, 0.15);
-
-  --color-finance: #00ff87;
-  --color-finance-bg: rgba(0, 255, 135, 0.08);
-  --color-finance-glow: rgba(0, 255, 135, 0.15);
-
-  --color-writing: #ff7b00;
-  --color-writing-bg: rgba(255, 123, 0, 0.08);
-  --color-writing-glow: rgba(255, 123, 0, 0.15);
-
-  --color-thinking: #bf5af2;
-  --color-thinking-bg: rgba(191, 90, 242, 0.08);
-  --color-thinking-glow: rgba(191, 90, 242, 0.15);
-
-  --color-learning: #6366f1;
-  --color-learning-bg: rgba(99, 102, 241, 0.08);
-  --color-learning-glow: rgba(99, 102, 241, 0.15);
-
-  --color-tools: #06b6d4;
-  --color-tools-bg: rgba(6, 182, 212, 0.08);
-  --color-tools-glow: rgba(6, 182, 212, 0.15);
-
-  --color-translation: #ff2a85;
-  --color-translation-bg: rgba(255, 42, 133, 0.08);
-  --color-translation-glow: rgba(255, 42, 133, 0.15);
-
-  /* Fonts */
-  --font-display: 'Outfit', -apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif;
-  --font-sans: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif;
-  --font-mono: 'JetBrains Mono', monospace;
-
-  /* Radius (Terminal Style - Small & Clean) */
-  --radius-xs: 6px;
-  --radius-sm: 8px;
-  --radius-md: 12px;
-  --radius-lg: 16px;
-
-  /* Glow Filters */
-  --glow-primary: 0 0 20px rgba(0, 229, 255, 0.15);
-  --glow-success: 0 0 20px rgba(0, 255, 135, 0.15);
 
   font-family: var(--font-sans);
-  line-height: 1.5;
-  font-weight: 400;
+  line-height: var(--leading-body);
+  font-weight: var(--weight-regular);
 
   color-scheme: dark;
   color: var(--text);
@@ -86,6 +23,7 @@
 }
 
 body {
+  font-size: var(--type-body);
   margin: 0;
   min-height: 100vh;
   background-color: var(--bg);
@@ -99,18 +37,18 @@ body {
 
 /* Custom Scrollbars */
 ::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+  width: var(--size-6);
+  height: var(--size-6);
 }
 ::-webkit-scrollbar-track {
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.08);
-  border-radius: 3px;
+  background: var(--overlay-hover);
+  border-radius: var(--radius-xxs);
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(255, 255, 255, 0.15);
+  background: var(--overlay-selected);
 }
 
 a {
@@ -120,7 +58,7 @@ a {
 }
 
 a:hover {
-  color: #80f0ff;
+  color: var(--primary-hover);
 }
 
 :focus-visible {
@@ -155,21 +93,21 @@ input, textarea, select {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  padding: 8px 16px;
+  padding: var(--space-100) var(--space-200);
   background-color: var(--text);
   color: var(--bg);
   border-radius: var(--radius-sm);
-  font-size: 13px;
-  font-weight: 600;
+  font-size: var(--type-label);
+  font-weight: var(--weight-semibold);
   border: 1px solid var(--text);
   cursor: pointer;
-  box-shadow: 0 2px 8px rgba(255, 255, 255, 0.05);
+  box-shadow: var(--elevation-raised);
 }
 
 .btn-primary:hover {
   background-color: transparent;
   color: var(--text);
-  box-shadow: 0 0 15px rgba(255, 255, 255, 0.1);
+  box-shadow: none;
   transform: translateY(-1px);
 }
 
@@ -181,13 +119,13 @@ input, textarea, select {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  padding: 8px 16px;
-  background-color: rgba(255, 255, 255, 0.02);
+  padding: var(--space-100) var(--space-200);
+  background-color: var(--overlay-subtle);
   color: var(--text-muted);
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
-  font-size: 13px;
-  font-weight: 500;
+  font-size: var(--type-label);
+  font-weight: var(--weight-medium);
   cursor: pointer;
 }
 
@@ -206,31 +144,31 @@ input, textarea, select {
 .btn-glow {
   background: var(--primary-muted);
   color: var(--primary);
-  border: 1px solid rgba(0, 229, 255, 0.2);
+  border: 1px solid color-mix(in srgb, var(--primary) 20%, transparent);
   box-shadow: var(--glow-primary);
 }
 .btn-glow:hover {
-  background: rgba(0, 229, 255, 0.15);
+  background: color-mix(in srgb, var(--primary) 15%, transparent);
   border-color: var(--primary);
-  color: #fff;
-  text-shadow: 0 0 8px var(--primary);
-  box-shadow: 0 0 25px rgba(0, 229, 255, 0.3);
+  color: var(--text-strong);
+  text-shadow: none;
+  box-shadow: none;
 }
 
 /* Inputs and Forms */
 .input-base {
   background-color: var(--surface-2);
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-control);
   border-radius: var(--radius-sm);
   color: var(--text);
-  font-size: 13px;
-  padding: 8px 12px;
+  font-size: var(--type-label);
+  padding: var(--space-100) var(--space-150);
   outline: none;
 }
 
 .input-base:focus {
   border-color: var(--primary);
-  box-shadow: 0 0 0 2px rgba(0, 229, 255, 0.15);
+  box-shadow: var(--focus-ring);
 }
 
 /* Micro-animations */
@@ -244,7 +182,7 @@ input, textarea, select {
 }
 @keyframes borderGlow {
   0%, 100% { border-color: var(--border); }
-  50% { border-color: rgba(0, 229, 255, 0.3); }
+  50% { border-color: color-mix(in srgb, var(--primary) 30%, transparent); }
 }
 
 .animate-fade-in {
@@ -263,7 +201,7 @@ input, textarea, select {
   content: attr(data-text);
   position: absolute;
   left: 1px;
-  text-shadow: -1px 0 var(--primary);
+  text-shadow: none;
   top: 0;
   color: var(--text);
   overflow: hidden;
@@ -289,4 +227,60 @@ input, textarea, select {
   80% { clip: rect(78px, 9999px, 12px, 0); }
   90% { clip: rect(22px, 9999px, 67px, 0); }
   100% { clip: rect(89px, 9999px, 3px, 0); }
+}
+
+/* Cards span the main grid. Small controls use spacing tokens inside each card. */
+.design-card-grid {
+  display: grid;
+  grid-template-columns: repeat(var(--grid-columns), minmax(0, 1fr));
+  gap: var(--grid-gutter);
+  align-items: stretch;
+}
+
+.design-card-grid > * {
+  grid-column: span 2;
+  min-width: 0;
+}
+
+@media (--from-xs) {
+  .design-card-grid > * { grid-column: span 6; }
+}
+
+@media (--from-s) {
+  .design-card-grid > * { grid-column: span 3; }
+}
+
+@media (--from-m) {
+  .design-card-grid > * { grid-column: span 4; }
+}
+
+::selection {
+  background: var(--primary);
+  color: var(--ink);
+}
+
+input::placeholder,
+textarea::placeholder {
+  color: var(--text-faint);
+  opacity: 1;
+}
+
+.btn-primary,
+.btn-secondary,
+.input-base {
+  min-height: var(--control-default);
+}
+
+@media (pointer: coarse) {
+  .btn-primary,
+  .btn-secondary,
+  .input-base {
+    min-height: var(--control-touch);
+  }
+}
+
+.btn-primary:disabled,
+.btn-secondary:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
 }

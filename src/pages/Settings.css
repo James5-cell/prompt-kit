@@ -1,49 +1,49 @@
 .settings-page {
   width: 100%;
-  max-width: 680px;
+  max-width: var(--layout-narrow);
   margin: 0 auto;
-  padding: 48px 24px 72px;
+  padding: var(--space-600) var(--grid-margin) var(--space-800);
   box-sizing: border-box;
 }
 
 .settings-header {
-  margin-bottom: 22px;
+  margin-bottom: var(--space-250);
 }
 
 .settings-header h1 {
-  margin: 0 0 6px;
+  margin: 0 0 var(--space-075);
   color: var(--text);
   font-family: var(--font-display);
-  font-size: 28px;
-  font-weight: 700;
+  font-size: var(--type-heading-lg);
+  font-weight: var(--weight-bold);
   letter-spacing: -0.025em;
-  line-height: 1.2;
+  line-height: var(--leading-tight);
 }
 
 .settings-header p {
   margin: 0;
   color: var(--text-muted);
-  font-size: 15px;
-  line-height: 1.55;
+  font-size: var(--type-body);
+  line-height: var(--leading-body);
 }
 
 .connection-card {
   overflow: hidden;
   border: 1px solid var(--border-strong);
-  border-radius: 16px;
+  border-radius: var(--radius-lg);
   background: var(--surface);
-  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.22);
+  box-shadow: var(--elevation-raised);
 }
 
 .connection-fields {
-  padding: 0 22px;
+  padding: 0 var(--space-250);
 }
 
 .connection-field {
   display: grid;
   min-width: 0;
-  gap: 8px;
-  padding: 18px 0;
+  gap: var(--space-100);
+  padding: var(--space-200) 0;
 }
 
 .connection-field + .connection-field {
@@ -55,20 +55,20 @@
   min-width: 0;
   align-items: baseline;
   justify-content: space-between;
-  gap: 6px 16px;
+  gap: var(--space-075) var(--space-200);
 }
 
 .field-label-row label {
   color: var(--text);
-  font-size: 13px;
-  font-weight: 650;
+  font-size: var(--type-label);
+  font-weight: var(--weight-semibold);
   letter-spacing: 0.015em;
 }
 
 .field-label-row > span,
 .field-label-row > a {
-  font-size: 12px;
-  line-height: 1.4;
+  font-size: var(--type-label);
+  line-height: var(--leading-label);
 }
 
 .field-label-row > span {
@@ -78,7 +78,7 @@
 .field-label-row > a {
   flex: 0 0 auto;
   color: var(--text-muted);
-  font-weight: 550;
+  font-weight: var(--weight-medium);
   text-decoration: none;
 }
 
@@ -89,28 +89,28 @@
 .connection-control {
   width: 100%;
   min-width: 0;
-  min-height: 46px;
-  padding: 10px 12px;
-  border: 1px solid rgba(255, 255, 255, 0.09);
-  border-radius: 10px;
+  min-height: var(--size-44);
+  padding: var(--space-100) var(--space-150);
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius-sm);
   background: var(--surface-2);
   color: var(--text);
   font-family: var(--font-mono);
-  font-size: 13px;
-  line-height: 1.4;
+  font-size: var(--type-label);
+  line-height: var(--leading-label);
   outline: none;
   box-sizing: border-box;
   transition: border-color 160ms ease, box-shadow 160ms ease, background-color 160ms ease;
 }
 
 .connection-control:hover:not(:disabled) {
-  border-color: rgba(255, 255, 255, 0.16);
+  border-color: var(--text-faint);
 }
 
 .connection-control:focus-visible {
-  border-color: rgba(0, 229, 255, 0.55);
+  border-color: var(--primary);
   background: var(--surface);
-  box-shadow: 0 0 0 3px rgba(0, 229, 255, 0.1);
+  box-shadow: var(--focus-ring);
 }
 
 .connection-control:disabled {
@@ -125,26 +125,26 @@
 .secret-input-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
-  gap: 8px;
+  gap: var(--space-100);
   min-width: 0;
 }
 
 .secret-toggle {
   display: inline-flex;
-  width: 46px;
-  min-height: 46px;
+  width: var(--size-44);
+  min-height: var(--size-44);
   align-items: center;
   justify-content: center;
   padding: 0;
-  border: 1px solid rgba(255, 255, 255, 0.09);
-  border-radius: 10px;
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius-sm);
   background: var(--surface-2);
   color: var(--text-muted);
   cursor: pointer;
 }
 
 .secret-toggle:hover {
-  border-color: rgba(255, 255, 255, 0.16);
+  border-color: var(--overlay-selected);
   color: var(--text);
 }
 
@@ -157,8 +157,8 @@
 
 .connection-footer {
   display: grid;
-  gap: 13px;
-  padding: 18px 22px 20px;
+  gap: var(--space-150);
+  padding: var(--space-200) var(--space-250) var(--space-250);
   border-top: 1px solid var(--border);
 }
 
@@ -166,21 +166,21 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-100);
 }
 
 .connection-save,
 .connection-delete {
-  min-height: 44px;
-  padding: 0 16px;
-  border-radius: 10px;
-  font-size: 13px;
-  font-weight: 650;
+  min-height: var(--control-touch);
+  padding: 0 var(--space-200);
+  border-radius: var(--radius-sm);
+  font-size: var(--type-label);
+  font-weight: var(--weight-semibold);
   cursor: pointer;
 }
 
 .connection-save {
-  min-width: 116px;
+  min-width: var(--size-112);
 }
 
 .connection-delete {
@@ -190,7 +190,7 @@
 }
 
 .connection-delete:hover:not(:disabled) {
-  background: rgba(255, 69, 58, 0.08);
+  background: color-mix(in srgb, var(--danger) 8%, transparent);
 }
 
 .connection-save:disabled,
@@ -202,83 +202,83 @@
 .connection-note {
   display: flex;
   align-items: flex-start;
-  gap: 7px;
+  gap: var(--space-075);
   margin: 0;
   color: var(--text-faint);
-  font-size: 12px;
-  line-height: 1.55;
+  font-size: var(--type-label);
+  line-height: var(--leading-body);
 }
 
 .connection-note svg {
   flex: 0 0 auto;
-  margin-top: 2px;
+  margin-top: var(--space-025);
   color: var(--text-muted);
 }
 
 .connection-message {
-  margin: 0 22px 20px;
-  padding: 11px 12px;
-  border-radius: 9px;
-  font-size: 13px;
-  line-height: 1.5;
+  margin: 0 var(--space-250) var(--space-250);
+  padding: var(--space-150) var(--space-150);
+  border-radius: var(--radius-sm);
+  font-size: var(--type-label);
+  line-height: var(--leading-body);
 }
 
 .connection-message.success {
-  border: 1px solid rgba(0, 255, 135, 0.2);
-  background: rgba(0, 255, 135, 0.06);
+  border: 1px solid color-mix(in srgb, var(--success) 20%, transparent);
+  background: color-mix(in srgb, var(--success) 6%, transparent);
   color: var(--success);
 }
 
 .connection-message.error {
-  border: 1px solid rgba(255, 69, 58, 0.24);
-  background: rgba(255, 69, 58, 0.07);
-  color: #ff8a84;
+  border: 1px solid color-mix(in srgb, var(--danger) 24%, transparent);
+  background: color-mix(in srgb, var(--danger) 7%, transparent);
+  color: var(--danger);
 }
 
-@media (max-width: 640px) {
+@media (--below-s) {
   .settings-page {
-    padding: 28px 16px 48px;
+    padding: var(--space-300) var(--space-200) var(--space-600);
   }
 
   .settings-header {
-    margin-bottom: 18px;
+    margin-bottom: var(--space-200);
   }
 
   .settings-header h1 {
-    font-size: 25px;
+    font-size: var(--type-heading-md);
   }
 
   .settings-header p {
-    font-size: 14px;
+    font-size: var(--type-body);
   }
 
   .connection-card {
-    border-radius: 14px;
+    border-radius: var(--radius-md);
   }
 
   .connection-fields {
-    padding: 0 16px;
+    padding: 0 var(--space-200);
   }
 
   .connection-field {
-    padding: 17px 0;
+    padding: var(--space-200) 0;
   }
 
   .connection-control,
   .secret-toggle {
-    min-height: 48px;
+    min-height: var(--size-48);
   }
 
   .connection-control {
-    font-size: 16px;
+    font-size: var(--type-body-large);
   }
 
   .secret-toggle {
-    width: 48px;
+    width: var(--size-48);
   }
 
   .connection-footer {
-    padding: 16px;
+    padding: var(--space-200);
   }
 
   .connection-actions {
@@ -292,15 +292,15 @@
   }
 
   .connection-message {
-    margin: 0 16px 16px;
+    margin: 0 var(--space-200) var(--space-200);
   }
 }
 
-@media (max-width: 360px) {
+@media (--below-xs) {
   .field-label-row {
     align-items: flex-start;
     flex-direction: column;
-    gap: 3px;
+    gap: var(--space-025);
   }
 }
 

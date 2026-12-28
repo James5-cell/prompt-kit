@@ -22,7 +22,7 @@ import './App.css';
 
 initFirebase();
 
-const pageLoading = <div role="status" className="p-8 text-zinc-400">正在加载页面…</div>;
+const pageLoading = <div role="status" className="p-8 text-muted">正在加载页面…</div>;
 
 /**
  * Conditionally wraps children in Layout sidebar.
@@ -41,7 +41,8 @@ function ConditionalLayout({ children }: { children: React.ReactNode }) {
 function AppShell() {
   const location = useLocation();
   const [showMascot, setShowMascot] = useState(false);
-  const hideMascot = location.pathname === '/settings' || location.pathname.startsWith('/p/');
+  const hideMascot = ['/settings', '/admin'].includes(location.pathname) ||
+    location.pathname.startsWith('/p/') || location.pathname.startsWith('/prompts/');
 
   useEffect(() => {
     void db.init().catch(() => {});

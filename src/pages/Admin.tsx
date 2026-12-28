@@ -346,7 +346,7 @@ export default function Admin() {
         <div className={`status-message ${statusMessage.type}`}>
           <div>{statusMessage.type === 'success' ? '✅' : '❌'} {statusMessage.text}</div>
           {statusMessage.details && statusMessage.details.length > 0 && (
-            <ul style={{ margin: '8px 0 0', paddingLeft: '20px' }}>
+            <ul style={{ margin: "var(--space-100) 0 0", paddingLeft: "var(--space-250)" }}>
               {statusMessage.details.map((detail, index) => (
                 <li key={`${detail}-${index}`}>{detail}</li>
               ))}
@@ -482,8 +482,8 @@ export default function Admin() {
 
         <div className="danger-action-row">
           <div className="danger-action-info">
-            <h4 style={{ margin: 0, fontSize: '14px', fontWeight: 600, color: 'var(--text)' }}>Clear Database</h4>
-            <p className="field-hint" style={{ marginTop: '4px' }}>Permanently deletes all prompt assets from the database and cache.</p>
+            <h4 style={{ margin: 0, fontSize: "var(--type-body)", fontWeight: "var(--weight-semibold)", color: 'var(--text)' }}>Clear Database</h4>
+            <p className="field-hint" style={{ marginTop: "var(--space-050)" }}>Permanently deletes all prompt assets from the database and cache.</p>
           </div>
           <button
             type="button"
@@ -513,7 +513,7 @@ export default function Admin() {
               onChange={(e) => setConfirmText(e.target.value)}
               placeholder="Type RESET here"
               className="admin-select confirm-input"
-              style={{ width: '100%', maxWidth: 'none', marginTop: '8px' }}
+              style={{ width: '100%', maxWidth: 'none', marginTop: "var(--space-100)" }}
             />
             <div className="modal-actions">
               <button

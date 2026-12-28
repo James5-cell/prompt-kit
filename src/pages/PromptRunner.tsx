@@ -493,15 +493,15 @@ function Runner() {
   if (loadError) return <div className="p-8" role="alert"><p>{loadError}</p><div className="flex flex-wrap gap-3 mt-4"><button className="btn-primary" onClick={() => setLoadAttempt(n => n + 1)}>重試</button><Link className="btn-secondary" to={returnTo}>返回指令庫</Link></div></div>;
   if (!prompt) {
     return (
-        <div className="flex justify-center items-center h-[calc(100vh-80px)] text-[var(--text-faint)] font-mono" role="status" aria-busy="true">
+        <div className="flex justify-center items-center h-workspace text-faint font-mono" role="status" aria-busy="true">
         正在準備試用…
       </div>
     );
   }
 
   if (!canTryPrompt(prompt)) {
-    return <div className="mx-auto flex max-w-3xl flex-col gap-5 p-6">
-      <h1 className="text-2xl font-semibold text-zinc-100">{prompt.title}</h1>
+    return <div className="mx-auto flex max-w-narrow flex-col gap-5 p-6">
+      <h1 className="text-2xl font-semibold text-body">{prompt.title}</h1>
       <PromptUsageNotice prompt={prompt} />
       <div className="flex gap-3"><button className="btn-primary" onClick={handleCopyPrompt}>{copiedPrompt ? '已複製' : '複製完整指令'}</button><Link className="btn-secondary" to={`/p/${prompt.id}`} state={{ returnTo }}>查看詳情</Link></div>
     </div>;
@@ -529,7 +529,7 @@ function Runner() {
         jsonLd={jsonLd}
       />
 
-      <div className={`prompt-runner runner-shell ${messages.length > 0 || isMaxTurnsReached ? 'runner-shell-active' : 'runner-shell-setup'} p-4 pb-20 md:p-8 flex flex-col gap-6 text-[var(--text-muted)] relative z-10 ${isFocusMode ? 'focus-mode-active' : ''}`}>
+      <div className={`prompt-runner runner-shell ${messages.length > 0 || isMaxTurnsReached ? 'runner-shell-active' : 'runner-shell-setup'} flex flex-col gap-6 text-muted relative z-10 ${isFocusMode ? 'focus-mode-active' : ''}`}>
         {!isFocusMode && (
           <RunnerHeader 
             title={prompt.title}
@@ -548,7 +548,7 @@ function Runner() {
           {/* Initial State / Config View (when no messages yet) */}
           {messages.length === 0 && !isMaxTurnsReached && (
             <div className="flex flex-col gap-6 w-full animate-in fade-in duration-200">
-              {testError && <p role="alert" className="rounded-lg border border-red-800 bg-red-950/40 p-3 text-sm text-red-200">{testError}</p>}
+              {testError && <p role="alert" className="rounded-lg border border-danger/30 bg-danger/10 p-3 text-sm text-danger">{testError}</p>}
               <RunnerSetupPanel 
                 promptContent={filledTemplate ?? prompt.content}
                 prompt={trialPrompt ?? prompt}
@@ -610,7 +610,7 @@ function Runner() {
                         className="btn-ghost runner-reference-copy"
                       >
                         {copiedPrompt ? (
-                          <><RiIcon icon="ri:checkbox-circle-fill" width={ICON_SIZE.xs} height={ICON_SIZE.xs} className="text-emerald-400" /> 已複製</>
+                          <><RiIcon icon="ri:checkbox-circle-fill" width={ICON_SIZE.xs} height={ICON_SIZE.xs} className="text-success" /> 已複製</>
                         ) : (
                           <><RiIcon icon="ri:clipboard-line" width={ICON_SIZE.xs} height={ICON_SIZE.xs} /> 複製</>
                         )}
@@ -674,10 +674,10 @@ function Runner() {
         </div>
 
         {!messages.length && !isMaxTurnsReached && (
-          <details className="rounded-lg border border-zinc-700 px-3 py-2 text-sm leading-relaxed text-zinc-300">
+          <details className="rounded-lg border border-line-strong px-3 py-2 text-sm leading-relaxed text-muted">
             <summary className="cursor-pointer runner-disclosure">試用範圍與輸入預算</summary>
             <PromptUsageNotice prompt={trialPrompt ?? prompt} />
-            <p className="mt-1 text-xs text-zinc-400">目前估算輸入為 {estimateContext(buildTrialSystem(filledTemplate ?? prompt.content, testInput), testInput.trim() ? [{ role: 'user', content: testInput }] : [])} / {TRIAL_INPUT_TOKENS} tokens，另保留回覆空間。</p>
+            <p className="mt-1 text-xs text-muted">目前估算輸入為 {estimateContext(buildTrialSystem(filledTemplate ?? prompt.content, testInput), testInput.trim() ? [{ role: 'user', content: testInput }] : [])} / {TRIAL_INPUT_TOKENS} tokens，另保留回覆空間。</p>
           </details>
         )}
       </div>
@@ -709,27 +709,27 @@ function RunnerHeader({
   isAdmin: boolean;
 }) {
   return (
-    <header className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 pb-5 border-b border-white/[0.08]">
+    <header className="flex flex-col s:flex-row justify-between items-start s:items-center gap-4 pb-5 border-b border-strong/[0.08]">
       <div className="min-w-0">
-        <div className="flex items-center gap-2 text-[11px] uppercase font-bold tracking-wider text-zinc-400 mb-1.5">
-          <button onClick={onBack} className="runner-back hover:text-cyan-400 transition-colors flex items-center gap-1">
+        <div className="flex items-center gap-2 text-2xs uppercase font-bold tracking-wider text-muted mb-1.5">
+          <button onClick={onBack} className="runner-back hover:text-accent transition-colors flex items-center gap-1">
             <RiIcon icon="ri:arrow-left-s-line" width={ICON_SIZE.xs} height={ICON_SIZE.xs} /> 返回
           </button>
           <span>/</span>
-          <span className="text-cyan-400">指令試用</span>
+          <span className="text-accent">指令試用</span>
         </div>
-        <h1 className="runner-title text-2xl font-extrabold text-white tracking-tight">
+        <h1 className="runner-title text-2xl font-extrabold text-strong tracking-tight">
           {title}
         </h1>
         {usageCount !== undefined && (
-          <p className="text-xs text-zinc-400 mt-1.5 flex items-center gap-2 font-normal">
-            <span>累計使用 <strong className="text-zinc-200">{usageCount}</strong> 次</span>
+          <p className="text-xs text-muted mt-1.5 flex items-center gap-2 font-normal">
+            <span>累計使用 <strong className="text-body">{usageCount}</strong> 次</span>
             {lastUsedAt && (
               <>
                 <span aria-hidden="true">·</span>
                 <span>
                   上次使用{' '}
-                  <time dateTime={new Date(lastUsedAt).toISOString()} className="text-zinc-300">
+                  <time dateTime={new Date(lastUsedAt).toISOString()} className="text-muted">
                     {DATE_FORMATTER.format(lastUsedAt)}
                   </time>
                 </span>
@@ -739,14 +739,14 @@ function RunnerHeader({
         )}
       </div>
       
-      <nav className="flex items-center gap-2.5">
+      <nav className="flex items-center gap-2">
         {isAdmin && (
         <button
           onClick={onToggleFavorite}
-          className={`btn-secondary py-1.5 px-3.5 text-xs flex items-center gap-1.5 transition-all ${
+          className={`btn-secondary py-1.5 px-3 text-xs flex items-center gap-1.5 transition-all ${
             isFavorite 
-              ? 'text-amber-400 border-amber-400/40 bg-amber-400/10 shadow-[0_0_12px_rgba(251,191,36,0.2)]' 
-              : 'text-zinc-300 hover:text-white'
+              ? 'text-warning border-warning/40 bg-warning/10 shadow-none'
+              : 'text-muted hover:text-strong'
           }`}
           title={isFavorite ? '取消首頁推薦' : '加星並加入首頁推薦'}
         >
@@ -761,7 +761,7 @@ function RunnerHeader({
 
         {isAdmin && (
           <button
-            className="btn-secondary py-1.5 px-3.5 text-xs text-zinc-300 hover:text-white"
+            className="btn-secondary py-1.5 px-3 text-xs text-muted hover:text-strong"
             onClick={onEditPrompt}
           >
             編輯指令
@@ -980,7 +980,7 @@ function RunnerSetupPanel({
       </section>
 
       {personalConnection || configuredProviders.length > 0 ? (
-        <details className="rounded-lg border border-zinc-700 px-3 py-2 text-sm">
+        <details className="rounded-lg border border-line-strong px-3 py-2 text-sm">
           <summary className="cursor-pointer runner-disclosure">試用模型設定</summary>
           <div className="engine-select-group">
             <label htmlFor="runner-mode">試用方式</label>
@@ -992,10 +992,10 @@ function RunnerSetupPanel({
           </div>
           {hasAnyApiKey && (
             personalConnection ? (
-              <div className="mt-2 rounded-md border border-[var(--border)] bg-[var(--surface)] px-3 py-2">
-                <p className="text-xs font-semibold text-zinc-200">{personalConnection.endpointLabel}</p>
-                <p className="mt-1 break-all font-mono text-[11px] text-zinc-400">{personalConnection.model}</p>
-                <Link className="mt-2 inline-flex min-h-11 items-center text-xs font-semibold text-cyan-400" to="/settings">
+              <div className="mt-2 rounded-md border border-line bg-surface px-3 py-2">
+                <p className="text-xs font-semibold text-body">{personalConnection.endpointLabel}</p>
+                <p className="mt-1 break-all font-mono text-2xs text-muted">{personalConnection.model}</p>
+                <Link className="mt-2 inline-flex min-h-11 items-center text-xs font-semibold text-accent" to="/settings">
                   管理 API 連接
                 </Link>
               </div>
@@ -1056,7 +1056,7 @@ function InteractiveChatFeed({
 
   return (
     <div className="playground-feed">
-      {copyError && <p role="alert" className="text-red-300 text-sm">{copyError}</p>}
+      {copyError && <p role="alert" className="text-danger text-sm">{copyError}</p>}
       {messages.map((msg, index) => {
         if (msg.role === 'user') {
           return (
@@ -1085,15 +1085,15 @@ function InteractiveChatFeed({
             <article className="chat-bubble-assistant" aria-busy={msg.isStreaming || undefined}>
               {/* Modular Meta Header */}
               <header className="assistant-meta-header">
-                <div className="flex items-center gap-2.5 flex-wrap">
+                <div className="flex items-center gap-2 flex-wrap">
                   <div className="model-chip">
-                    <RiIcon icon="ri:cpu-line" width={ICON_SIZE.sm} height={ICON_SIZE.sm} className="text-cyan-400" />
+                    <RiIcon icon="ri:cpu-line" width={ICON_SIZE.sm} height={ICON_SIZE.sm} className="text-accent" />
                     <span className="model-chip-title">{modelLabel}</span>
                   </div>
 
                   {msg.latencyMs !== undefined && msg.latencyMs > 0 && (
                     <span className="latency-micro-tag">
-                      <RiIcon icon="ri:flashlight-fill" width={10} height={10} />
+                      <RiIcon icon="ri:flashlight-fill" width={ICON_SIZE.xs} height={ICON_SIZE.xs} />
                       {(msg.latencyMs / 1000).toFixed(2)}s
                     </span>
                   )}
@@ -1103,11 +1103,11 @@ function InteractiveChatFeed({
                   {msg.content && !msg.isStreaming && (
                     <button
                       onClick={() => handleCopyMessage(cleanContent, msg.id)}
-                      className="btn-ghost py-1 px-2.5 text-[11px] gap-1 flex items-center text-zinc-400 hover:text-white transition-colors"
+                      className="btn-ghost py-1 px-2 text-2xs gap-1 flex items-center text-muted hover:text-strong transition-colors"
                       title="複製完整回覆"
                     >
                       {copiedMsgId === msg.id ? (
-                        <><RiIcon icon="ri:checkbox-circle-fill" width={ICON_SIZE.xs} height={ICON_SIZE.xs} className="text-emerald-400" /> 已複製</>
+                        <><RiIcon icon="ri:checkbox-circle-fill" width={ICON_SIZE.xs} height={ICON_SIZE.xs} className="text-success" /> 已複製</>
                       ) : (
                         <><RiIcon icon="ri:clipboard-line" width={ICON_SIZE.xs} height={ICON_SIZE.xs} /> 複製</>
                       )}
@@ -1120,40 +1120,40 @@ function InteractiveChatFeed({
               <div className="assistant-body-content">
                 {msg.isStreaming && !msg.content ? (
                   <div className="model-loading-state animate-pulse" role="status">
-                    <div className="h-3.5 bg-white/10 rounded w-1/3"></div>
-                    <div className="h-3 bg-white/5 rounded w-full"></div>
-                    <div className="h-3 bg-white/5 rounded w-4/5"></div>
+                    <div className="h-3.5 bg-strong/10 rounded w-1/3"></div>
+                    <div className="h-3 bg-strong/5 rounded w-full"></div>
+                    <div className="h-3 bg-strong/5 rounded w-4/5"></div>
                     <span className="streaming-status">模型正在準備回覆…</span>
                   </div>
                 ) : (
-                  <div className="prose prose-sm prose-invert max-w-none text-zinc-200">
+                  <div className="prose prose-sm prose-invert max-w-none text-body">
                     <div className="assistant-copy">
                       <ReactMarkdown
                         remarkPlugins={[remarkGfm]}
                         components={{
                           h1: ({node: _, ...props}) => (
-                            <h1 className="text-base font-bold text-white mt-5 mb-2.5 pb-1.5 border-b border-white/10 flex items-center gap-2 before:content-[''] before:w-1 before:h-4 before:bg-cyan-400 before:rounded-full" {...props} />
+                            <h1 className="text-base font-bold text-strong mt-5 mb-2 pb-1.5 border-b border-strong/10 flex items-center gap-2 before:content-[''] before:w-1 before:h-4 before:bg-accent before:rounded-full" {...props} />
                           ),
                           h2: ({node: _, ...props}) => (
-                            <h2 className="text-sm font-semibold text-cyan-200 mt-4 mb-2" {...props} />
+                            <h2 className="text-sm font-semibold text-accent-hover mt-4 mb-2" {...props} />
                           ),
                           h3: ({node: _, ...props}) => (
-                            <h3 className="text-xs font-semibold text-zinc-300 mt-3 mb-1.5 uppercase tracking-wider" {...props} />
+                            <h3 className="text-xs font-semibold text-muted mt-3 mb-1.5 uppercase tracking-wider" {...props} />
                           ),
                           p: ({node: _, ...props}) => (
-                            <p className="leading-7 mb-4 text-zinc-300" {...props} />
+                            <p className="leading-relaxed mb-4 text-muted" {...props} />
                           ),
                           strong: ({node: _, ...props}) => (
-                            <strong className="font-semibold text-white" {...props} />
+                            <strong className="font-semibold text-strong" {...props} />
                           ),
                           ul: ({node: _, ...props}) => (
-                            <ul className="list-disc pl-5 mb-3.5 space-y-1.5 text-zinc-300" {...props} />
+                            <ul className="list-disc pl-5 mb-3 space-y-1.5 text-muted" {...props} />
                           ),
                           ol: ({node: _, ...props}) => (
-                            <ol className="list-decimal pl-5 mb-3.5 space-y-1.5 text-zinc-300" {...props} />
+                            <ol className="list-decimal pl-5 mb-3 space-y-1.5 text-muted" {...props} />
                           ),
                           li: ({node: _, ...props}) => (
-                            <li className="text-zinc-300 leading-6" {...props} />
+                            <li className="text-muted leading-normal" {...props} />
                           ),
                           table: ({node: _, ...props}) => (
                             <div className="markdown-table-wrap">
@@ -1167,7 +1167,7 @@ function InteractiveChatFeed({
                             
                             if (isInline) {
                               return (
-                                <code className="bg-cyan-950/40 text-cyan-300 border border-cyan-500/25 px-1.5 py-0.5 rounded text-xs font-mono" {...props}>
+                                <code className="bg-accent/10 text-accent border border-accent/25 px-1.5 py-0.5 rounded text-xs font-mono" {...props}>
                                   {children}
                                 </code>
                               );
@@ -1186,21 +1186,21 @@ function InteractiveChatFeed({
                                   </span>
                                   <button
                                     onClick={() => handleCopyMessage(content, `${msg.id}-code`)}
-                                    className="code-copy-button hover:text-white transition-colors"
+                                    className="code-copy-button hover:text-strong transition-colors"
                                     aria-label={copiedMsgId === `${msg.id}-code` ? '程式碼已複製' : '複製程式碼'}
                                     title={copiedMsgId === `${msg.id}-code` ? '程式碼已複製' : '複製程式碼'}
                                   >
-                                    <RiIcon icon="ri:clipboard-line" width={12} height={12} />
+                                    <RiIcon icon="ri:clipboard-line" width={ICON_SIZE.xs} height={ICON_SIZE.xs} />
                                   </button>
                                 </div>
-                                <pre className="p-4 font-mono text-xs text-zinc-200 overflow-x-auto m-0 leading-relaxed">
+                                <pre className="p-4 font-mono text-xs text-body overflow-x-auto m-0 leading-relaxed">
                                   <code className={className} {...props}>{children}</code>
                                 </pre>
                               </div>
                             );
                           },
                           blockquote: ({node: _, ...props}) => (
-                            <blockquote className="border-l border-cyan-400/70 bg-cyan-950/20 pl-4 py-2 my-3.5 rounded-r-lg text-zinc-300 italic text-sm" {...props} />
+                            <blockquote className="border-l border-accent/70 bg-accent/5 pl-4 py-2 my-3 rounded-r-lg text-muted italic text-sm" {...props} />
                           ),
                         }}
                       >
@@ -1216,7 +1216,7 @@ function InteractiveChatFeed({
 
                       {!msg.isStreaming && msg.finishReason === 'length' && (
                         <div className="response-note response-note-warning" role="status">
-                          <RiIcon icon="ri:error-warning-line" width={ICON_SIZE.md} height={ICON_SIZE.md} className="shrink-0 text-amber-400" />
+                          <RiIcon icon="ri:error-warning-line" width={ICON_SIZE.md} height={ICON_SIZE.md} className="shrink-0 text-warning" />
                           <span>回覆已達模型長度上限，內容可能不完整。</span>
                         </div>
                       )}
@@ -1238,20 +1238,20 @@ function InteractiveChatFeed({
 
       {/* Error Output Banner */}
       {testError && !isRunning && (
-        <div className="bg-red-950/30 border border-red-500/30 p-4 rounded-xl text-red-300 flex flex-col gap-3 animate-in fade-in">
+        <div className="bg-danger/10 border border-danger/30 p-4 rounded-xl text-danger flex flex-col gap-3 animate-in fade-in">
           <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2 font-semibold text-xs text-red-400">
+            <div className="flex items-center gap-2 font-semibold text-xs text-danger">
               <RiIcon icon="ri:error-warning-line" width={ICON_SIZE.md} height={ICON_SIZE.md} />
               試用失敗
             </div>
             {onRetryLast && <button
               onClick={onRetryLast}
-              className="btn-secondary py-1 px-3 text-xs gap-1 flex items-center border-red-500/30 hover:border-red-400 text-red-300"
+              className="btn-secondary py-1 px-3 text-xs gap-1 flex items-center border-danger/30 hover:border-danger text-danger"
             >
               <RiIcon icon="ri:refresh-line" width={ICON_SIZE.xs} height={ICON_SIZE.xs} /> 還原輸入
             </button>}
           </div>
-          <pre role="alert" className="whitespace-pre-wrap break-words font-mono text-xs leading-relaxed m-0 bg-black/40 p-3 rounded-lg border border-red-500/20 text-red-200">
+          <pre role="alert" className="whitespace-pre-wrap break-words font-mono text-xs leading-relaxed m-0 bg-ink/40 p-3 rounded-lg border border-danger/20 text-danger">
             {testError}
           </pre>
         </div>
@@ -1294,14 +1294,14 @@ function ContinuousChatInput({
 
   if (isMaxTurnsReached && !isRunning) {
     return (
-      <div ref={turnLimitRef} tabIndex={-1} className="w-full bg-[#0d121d] border border-white/10 p-3.5 rounded-xl flex items-center justify-between gap-3 text-xs text-zinc-300 shadow-lg">
+      <div ref={turnLimitRef} tabIndex={-1} className="w-full bg-surface border border-strong/10 p-3 rounded-xl flex items-center justify-between gap-3 text-xs text-muted shadow-lg">
         <div className="flex items-center gap-2">
-          <RiIcon icon="ri:lock-2-line" width={ICON_SIZE.md} height={ICON_SIZE.md} className="text-amber-400" />
+          <RiIcon icon="ri:lock-2-line" width={ICON_SIZE.md} height={ICON_SIZE.md} className="text-warning" />
           <span>{runStatus && <span aria-hidden="true">{runStatus} </span>}本次試用已用完 {maxTurns} 輪。</span>
         </div>
         <button
           onClick={onRestart}
-          className="btn-secondary min-h-11 py-1.5 px-3 text-xs flex items-center gap-1 shrink-0 text-zinc-200 hover:text-white"
+          className="btn-secondary min-h-11 py-1.5 px-3 text-xs flex items-center gap-1 shrink-0 text-body hover:text-strong"
         >
           <RiIcon icon="ri:refresh-line" width={ICON_SIZE.xs} height={ICON_SIZE.xs} /> {testInput.trim() ? '保留輸入並重開' : '重新開始'}
         </button>
@@ -1378,10 +1378,10 @@ function ConversionCard({
             <RiIcon icon="ri:sparkling-2-fill" width={ICON_SIZE.lg} height={ICON_SIZE.lg} />
           </div>
           <div>
-            <h3 className="text-base font-bold text-white tracking-tight m-0">
+            <h3 className="text-base font-bold text-strong tracking-tight m-0">
               5 輪互動試用已完成
             </h3>
-            <p className="text-xs text-zinc-300 mt-1 m-0">
+            <p className="text-xs text-muted mt-1 m-0">
               你已體驗這條指令的多輪效果。可複製指令、設定模型或重新開始：
             </p>
           </div>
@@ -1397,7 +1397,7 @@ function ConversionCard({
           aria-pressed={isFavorite}
           className="conversion-action-item group"
         >
-          <div className={`conversion-action-icon ${isFavorite ? 'text-amber-400 border-amber-400/40 bg-amber-400/10' : ''}`}>
+          <div className={`conversion-action-icon ${isFavorite ? 'text-warning border-warning/40 bg-warning/10' : ''}`}>
             <RiIcon 
               icon={isFavorite ? 'ri:star-fill' : 'ri:star-line'} 
               width={ICON_SIZE.lg} 
@@ -1407,7 +1407,7 @@ function ConversionCard({
           <div className="conversion-action-content">
             <span className="conversion-action-title flex items-center gap-1.5">
               {isFavorite ? '已加入首頁推薦' : '加星並加入首頁推薦'}
-              {isFavorite && <span className="text-[10px] text-amber-400 font-normal">（已儲存）</span>}
+              {isFavorite && <span className="text-2xs text-warning font-normal">（已儲存）</span>}
             </span>
             <span className="conversion-action-desc">
               管理員加星的指令會進入首頁精選。
@@ -1422,7 +1422,7 @@ function ConversionCard({
           onClick={onCopyPrompt}
           className="conversion-action-item group"
         >
-          <div className={`conversion-action-icon ${copiedPrompt ? 'text-emerald-400 border-emerald-400/40 bg-emerald-400/10' : ''}`}>
+          <div className={`conversion-action-icon ${copiedPrompt ? 'text-success border-success/40 bg-success/10' : ''}`}>
             <RiIcon 
               icon={copiedPrompt ? 'ri:checkbox-circle-fill' : 'ri:clipboard-line'} 
               width={ICON_SIZE.lg} 
@@ -1442,13 +1442,13 @@ function ConversionCard({
         {/* 3. 設定個人 API Key */}
         <button type="button"
           onClick={onGoSettings}
-          className="conversion-action-item group border-cyan-500/30 hover:border-cyan-400/60"
+          className="conversion-action-item group border-accent/30 hover:border-accent/60"
         >
-          <div className="conversion-action-icon text-cyan-400 border-cyan-500/30 bg-cyan-500/10">
+          <div className="conversion-action-icon text-accent border-accent/30 bg-accent/10">
             <RiIcon icon="ri:key-2-line" width={ICON_SIZE.lg} height={ICON_SIZE.lg} />
           </div>
           <div className="conversion-action-content">
-            <span className="conversion-action-title text-cyan-400 flex items-center gap-1">
+            <span className="conversion-action-title text-accent flex items-center gap-1">
               設定個人 API Key
               <RiIcon icon="ri:arrow-right-line" width={ICON_SIZE.xs} height={ICON_SIZE.xs} />
             </span>

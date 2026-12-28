@@ -17,6 +17,8 @@ export const ICON_SIZE = {
   xl:  24,
   /** 32px — Hero / empty-state icons */
   xxl: 32,
+  jumbo: 40,
+  hero: 48,
 } as const;
 
 export type IconSizeKey = keyof typeof ICON_SIZE;

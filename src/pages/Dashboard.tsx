@@ -1,3 +1,4 @@
+import { ICON_SIZE } from '../config/iconSizes';
 import { promptSearchScore } from '../utils/promptSearch';
 import { useEffect, useState, useMemo } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
@@ -251,12 +252,12 @@ export default function Dashboard() {
           ) : (
             <Link to={resultsHref} className="dashboard-library-link">
               浏览全部 {libraryScopeCount} 条{selectedCategory === 'all' ? '' : currentCategoryLabel}指令
-              <ArrowRight size={15} />
+              <ArrowRight size={ICON_SIZE.md} />
             </Link>
           )}
         </div>
-        {isLoading ? <p role="status" className="py-8 text-center text-zinc-300">正在读取指令库…</p> : loadError ? <div role="alert" className="py-8 text-center"><p>{loadError}</p><button onClick={() => setSubscriptionKey(key => key + 1)} className="btn-secondary mt-3">重新加载</button></div> : featuredPrompts.length > 0 ? (
-          <div className="dashboard-prompts-grid">
+        {isLoading ? <p role="status" className="py-8 text-center text-muted">正在读取指令库…</p> : loadError ? <div role="alert" className="py-8 text-center"><p>{loadError}</p><button onClick={() => setSubscriptionKey(key => key + 1)} className="btn-secondary mt-3">重新加载</button></div> : featuredPrompts.length > 0 ? (
+          <div className="design-card-grid">
             {featuredPrompts.map((prompt) => {
               const categoryMeta = getPromptCategoryMeta(prompt.category);
 
@@ -281,13 +282,12 @@ export default function Dashboard() {
                 className="dashboard-library-card"
                 aria-label={`探索完整指令库，共 ${libraryScopeCount} 条${selectedCategory === 'all' ? '' : currentCategoryLabel}指令`}
               >
-                <span className="dashboard-library-card-icon"><BookOpen size={22} /></span>
+                <span className="dashboard-library-card-icon"><BookOpen size={ICON_SIZE.xl} /></span>
                 <span className="dashboard-library-card-content">
-                  <span className="dashboard-library-card-kicker">继续探索</span>
                   <strong>探索完整指令库</strong>
                   <small>共 {libraryScopeCount} 条{selectedCategory === 'all' ? '' : currentCategoryLabel}指令，按分类和使用条件快速筛选。</small>
                   <span className="dashboard-library-card-action">
-                    进入指令库 <ArrowRight size={16} />
+                    进入指令库 <ArrowRight size={ICON_SIZE.md} />
                   </span>
                 </span>
               </Link>
@@ -295,7 +295,7 @@ export default function Dashboard() {
           </div>
         ) : (
           <div className="dashboard-empty-state">
-            <BookOpen size={28} className="text-slate-500" />
+            <BookOpen size={ICON_SIZE.xxl} className="text-faint" />
             <h3>{emptyState.title}</h3>
             <p>{emptyState.desc}</p>
             <div className="dashboard-empty-actions">

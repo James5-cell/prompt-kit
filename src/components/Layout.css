@@ -8,30 +8,30 @@
   position: sticky;
   top: 0;
   z-index: 100;
-  height: 60px;
-  background: rgba(5, 5, 8, 0.76);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+  height: var(--header-height);
+  background: color-mix(in srgb, var(--bg) 94%, transparent);
+  border-bottom: 1px solid var(--overlay-hover);
   backdrop-filter: blur(12px) saturate(135%);
   -webkit-backdrop-filter: blur(12px) saturate(135%);
 }
 
 .top-navbar-inner {
   width: 100%;
-  max-width: 1280px;
+  max-width: var(--layout-wide);
   height: 100%;
   margin: 0 auto;
-  padding: 0 24px;
+  padding-inline: var(--grid-margin);
   display: grid;
-  grid-template-columns: minmax(180px, 1fr) auto minmax(180px, 1fr);
+  grid-template-columns: minmax(var(--size-176), 1fr) auto minmax(var(--size-176), 1fr);
   align-items: center;
-  gap: 20px;
+  gap: var(--space-250);
 }
 
 .brand-link {
   width: fit-content;
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-100);
   color: var(--text);
   text-decoration: none;
   border-radius: var(--radius-sm);
@@ -39,7 +39,7 @@
 }
 
 .brand-link:hover .brand-mark {
-  filter: brightness(1.12) drop-shadow(0 0 8px rgba(34, 211, 238, 0.2));
+  filter: brightness(1.12) drop-shadow(0 0 8px color-mix(in srgb, var(--primary) 20%, transparent));
 }
 
 .brand-link:focus-visible,
@@ -54,21 +54,21 @@
 
 .brand-mark {
   display: block;
-  width: 30px;
-  height: 30px;
-  flex: 0 0 30px;
+  width: var(--size-28);
+  height: var(--size-28);
+  flex: 0 0 var(--size-28);
   object-fit: cover;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  border-radius: 8px;
-  background: #060913;
-  box-shadow: 0 0 0 1px rgba(34, 211, 238, 0.04);
+  border: 1px solid var(--overlay-selected);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  box-shadow: var(--focus-ring);
   transition: filter 0.18s ease;
 }
 
 .brand-name {
   font-family: var(--font-display);
-  font-size: 15px;
-  font-weight: 700;
+  font-size: var(--type-body);
+  font-weight: var(--weight-bold);
   letter-spacing: -0.02em;
   white-space: nowrap;
 }
@@ -77,11 +77,11 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 2px;
-  padding: 3px;
-  border: 1px solid rgba(255, 255, 255, 0.065);
-  border-radius: 10px;
-  background: rgba(255, 255, 255, 0.025);
+  gap: var(--space-025);
+  padding: var(--space-025);
+  border: 1px solid var(--overlay-hover);
+  border-radius: var(--radius-sm);
+  background: var(--overlay-subtle);
 }
 
 .top-nav-item {
@@ -90,13 +90,13 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-height: 30px;
-  padding: 0 13px;
+  min-height: var(--control-compact);
+  padding: 0 var(--space-150);
   border: 1px solid transparent;
-  border-radius: 7px;
+  border-radius: var(--radius-xs);
   color: var(--text-muted);
-  font-size: 13px;
-  font-weight: 500;
+  font-size: var(--type-body);
+  font-weight: var(--weight-medium);
   line-height: 1;
   text-decoration: none;
   white-space: nowrap;
@@ -114,15 +114,15 @@
 
 .top-nav-item.is-active {
   color: var(--primary);
-  border-color: rgba(34, 211, 238, 0.2);
+  border-color: color-mix(in srgb, var(--primary) 20%, transparent);
 }
 
 .top-nav-active-bg {
   position: absolute;
   inset: 0;
   z-index: 0;
-  border-radius: 6px;
-  background: rgba(34, 211, 238, 0.12);
+  border-radius: var(--radius-xs);
+  background: color-mix(in srgb, var(--primary) 12%, transparent);
 }
 
 .account-area {
@@ -130,13 +130,13 @@
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 8px;
+  gap: var(--space-100);
 }
 
 .auth-loading {
   color: var(--text-faint);
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: var(--type-label);
   letter-spacing: 0.12em;
 }
 
@@ -144,38 +144,38 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  min-height: 32px;
-  padding: 0 12px;
-  border: 1px solid rgba(34, 211, 238, 0.28);
-  border-radius: 8px;
-  background: rgba(34, 211, 238, 0.09);
+  gap: var(--space-075);
+  min-height: var(--size-32);
+  padding: 0 var(--space-150);
+  border: 1px solid color-mix(in srgb, var(--primary) 28%, transparent);
+  border-radius: var(--radius-sm);
+  background: var(--primary-muted);
   color: var(--primary);
   font-family: var(--font-sans);
-  font-size: 12px;
-  font-weight: 600;
+  font-size: var(--type-label);
+  font-weight: var(--weight-semibold);
   cursor: pointer;
   transition: background-color 0.18s ease, border-color 0.18s ease;
 }
 
 .login-button:hover {
-  border-color: rgba(34, 211, 238, 0.48);
-  background: rgba(34, 211, 238, 0.15);
+  border-color: color-mix(in srgb, var(--primary) 48%, transparent);
+  background: color-mix(in srgb, var(--primary) 15%, transparent);
 }
 
 .account-chip {
   min-width: 0;
-  max-width: 210px;
-  height: 30px;
+  max-width: var(--size-208);
+  height: var(--size-28);
   display: inline-flex;
   align-items: center;
-  gap: 7px;
-  padding: 0 9px;
-  border: 1px solid rgba(255, 255, 255, 0.075);
-  border-radius: 8px;
-  background: rgba(255, 255, 255, 0.03);
+  gap: var(--space-075);
+  padding: 0 var(--space-100);
+  border: 1px solid var(--overlay-hover);
+  border-radius: var(--radius-sm);
+  background: var(--overlay-subtle);
   color: var(--text-muted);
-  font-size: 11px;
+  font-size: var(--type-caption);
 }
 
 .account-email {
@@ -186,29 +186,29 @@
 
 .admin-badge {
   flex-shrink: 0;
-  padding: 2px 5px;
-  border: 1px solid rgba(34, 211, 238, 0.2);
-  border-radius: 4px;
-  background: rgba(34, 211, 238, 0.08);
+  padding: var(--space-025) var(--space-050);
+  border: 1px solid color-mix(in srgb, var(--primary) 20%, transparent);
+  border-radius: var(--radius-xxs);
+  background: var(--primary-muted);
   color: var(--primary);
   font-family: var(--font-mono);
-  font-size: 9px;
-  font-weight: 600;
+  font-size: var(--type-caption);
+  font-weight: var(--weight-semibold);
   line-height: 1;
 }
 
 .new-prompt-shortcut,
 .icon-action {
-  width: 30px;
-  height: 30px;
+  width: var(--size-28);
+  height: var(--size-28);
   flex-shrink: 0;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   padding: 0;
-  border: 1px solid rgba(255, 255, 255, 0.075);
-  border-radius: 8px;
-  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid var(--overlay-hover);
+  border-radius: var(--radius-sm);
+  background: var(--overlay-subtle);
   color: var(--text-muted);
   cursor: pointer;
   text-decoration: none;
@@ -217,57 +217,57 @@
 
 .new-prompt-shortcut:hover,
 .icon-action:hover {
-  border-color: rgba(255, 255, 255, 0.14);
-  background: rgba(255, 255, 255, 0.07);
+  border-color: var(--overlay-selected);
+  background: var(--overlay-hover);
   color: var(--text);
 }
 
 .main-content {
-  min-height: calc(100vh - 60px);
+  min-height: calc(100dvh - var(--header-height));
   width: 100%;
 }
 
 .main-content-inner {
   width: 100%;
-  max-width: 1280px;
-  min-height: calc(100vh - 60px);
+  max-width: var(--layout-wide);
+  min-height: calc(100dvh - var(--header-height));
   margin: 0 auto;
 }
 
-@media (max-width: 768px) {
+@media (--below-s) {
   .login-button {
-    min-height: 44px;
+    min-height: var(--control-touch);
   }
 
   .top-navbar {
     height: auto;
-    min-height: 102px;
+    min-height: var(--header-height);
   }
 
   .top-navbar-inner {
-    min-height: 102px;
-    padding: 8px 14px 7px;
+    min-height: var(--header-height);
+    padding: var(--space-100) var(--grid-margin);
     display: grid;
     grid-template-columns: 1fr auto;
-    grid-template-rows: 44px 44px;
-    column-gap: 12px;
-    row-gap: 4px;
+    grid-template-rows: minmax(var(--control-touch), auto) minmax(var(--control-touch), auto);
+    column-gap: var(--space-150);
+    row-gap: var(--space-050);
   }
 
   .brand-link {
     grid-column: 1;
     grid-row: 1;
-    min-height: 44px;
+    min-height: var(--control-touch);
   }
 
   .brand-mark {
-    width: 28px;
-    height: 28px;
-    flex-basis: 28px;
+    width: var(--size-28);
+    height: var(--size-28);
+    flex-basis: var(--size-28);
   }
 
   .brand-name {
-    font-size: 14px;
+    font-size: var(--type-body);
   }
 
   .account-area {
@@ -276,7 +276,7 @@
   }
 
   .account-chip {
-    max-width: min(44vw, 170px);
+    max-width: min(44vw, var(--size-176));
   }
 
   .primary-nav {
@@ -286,55 +286,51 @@
     min-width: 0;
     display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 2px;
+    gap: var(--space-025);
   }
 
   .top-nav-item {
     width: 100%;
     min-width: 0;
-    min-height: 44px;
-    padding: 0 5px;
-    font-size: 12px;
+    min-height: var(--control-touch);
+    padding: 0 var(--space-050);
+    font-size: var(--type-label);
   }
 
   .primary-nav.has-admin {
     grid-template-columns: repeat(5, minmax(0, 1fr));
   }
 
-  .new-prompt-shortcut, .icon-action { width: 44px; height: 44px; }
+  .new-prompt-shortcut, .icon-action { width: var(--control-touch); height: var(--control-touch); }
 
   .main-content {
-    min-height: calc(100vh - 102px);
+    min-height: calc(100dvh - var(--header-height));
   }
 
   .main-content-inner {
-    min-height: calc(100vh - 102px);
+    min-height: calc(100dvh - var(--header-height));
   }
 }
 
-@media (max-width: 380px) {
-  .top-navbar-inner {
-    padding-inline: 10px;
-  }
-
+@media (--below-xs) {
   .brand-name {
-    font-size: 13px;
+    font-size: var(--type-label);
   }
 
   .top-nav-item {
-    font-size: 11px;
+    font-size: var(--type-caption);
   }
 
   .login-button {
-    padding-inline: 10px;
+    padding-inline: var(--space-100);
   }
 }
 
-@media (max-width: 480px) {
+@media (--below-xs) {
   .account-chip {
-    max-width: min(34vw, 132px);
-    height: 44px;
-    padding-inline: 8px;
+    max-width: min(34vw, var(--size-128));
+    height: var(--control-touch);
+    padding-inline: var(--space-100);
   }
 
   .account-chip.is-admin .account-email {
