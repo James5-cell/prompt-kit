@@ -9,6 +9,8 @@ import { isPublicPrompt } from '../utils/promptVisibility';
 import { useAuth } from '../auth/AuthContext';
 import LoginModal from '../components/LoginModal';
 import SEOHead from '../components/SEOHead';
+import { usePublicPreview } from '../hooks/usePublicPreview';
+import discovery from '../config/publicDiscovery.json';
 import PromptCard from '../components/PromptCard';
 import { buildReturnTo } from '../utils/returnTo';
 import {
@@ -39,6 +41,7 @@ export default function Dashboard() {
 
   const [prompts, setPrompts] = useState<Prompt[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  usePublicPreview(!isLoading);
   const [loadError, setLoadError] = useState('');
   const [subscriptionKey, setSubscriptionKey] = useState(0);
   const [searchQuery, setSearchQuery] = useState('');
@@ -181,8 +184,8 @@ export default function Dashboard() {
     <div className="dashboard animate-fade-in">
       {/* ── SEO Head 规范注入 (开放爬虫索引) ────────────────────────── */}
       <SEOHead
-        title="Prompt Kit — 个人深度实战打磨的高效 AI 提示词库"
-        description="收集翻译、写作、学习、思考与研发指令，支持轻量文本试用，并标明所需资料和使用环境。"
+        noindex={location.pathname === '/dashboard'}
+        {...discovery.home}
         keywords="Prompt Kit, AI Prompts, 提示詞庫, Prompt Engineering, ChatGPT, Claude, Gemini, AI工作流, PostSoma"
         canonical="https://www.205011.xyz/"
         ogType="website"
@@ -219,7 +222,7 @@ export default function Dashboard() {
               '@type': 'WebPage',
               '@id': 'https://www.205011.xyz/#webpage',
               'url': 'https://www.205011.xyz/',
-              'name': 'Prompt Kit — 个人深度实战打磨的高效 AI 提示词库',
+              'name': discovery.home.title,
               'description': '收集翻译、写作、学习、思考与研发指令，支持轻量文本试用，并标明所需资料和使用环境。',
               'isPartOf': { '@id': 'https://www.205011.xyz/#website' },
               'inLanguage': 'zh-Hant'

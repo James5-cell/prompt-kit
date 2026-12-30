@@ -10,6 +10,7 @@ import {
   rmSync,
   writeFileSync,
 } from 'node:fs';
+import discovery from '../src/config/publicDiscovery.json' with { type: 'json' };
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import {
@@ -43,8 +44,8 @@ function replaceNamedMeta(html, attribute, name, content) {
     `<meta\\s+${attribute}="${escapeRegExp(name)}"\\s+content="[^"]*"\\s*\\/?>`
   );
   const tag = `<meta ${attribute}="${name}" content="${escapeHtml(content)}" />`;
-  if (pattern.test(html)) return html.replace(pattern, tag);
-  return html.replace('</head>', `    ${tag}\n  </head>`);
+  if (pattern.test(html)) return html.replace(pattern, () => tag);
+  return html.replace('</head>', () => `    ${tag}\n  </head>`);
 }
 
 function setRobotsMeta(html, noindex) {
@@ -52,8 +53,8 @@ function setRobotsMeta(html, noindex) {
   const pattern =
     /<meta\s+name="robots"\s+content="[^"]*"\s*\/?>/;
   const tag = `<meta name="robots" content="${content}" />`;
-  if (pattern.test(html)) return html.replace(pattern, tag);
-  return html.replace('</head>', `    ${tag}\n  </head>`);
+  if (pattern.test(html)) return html.replace(pattern, () => tag);
+  return html.replace('</head>', () => `    ${tag}\n  </head>`);
 }
 
 function replaceJsonLd(html, jsonLd) {
@@ -62,8 +63,8 @@ function replaceJsonLd(html, jsonLd) {
   const tag = `<script type="application/ld+json">\n${serialized}\n    </script>`;
   const pattern = /<script type="application\/ld\+json">[\s\S]*?<\/script>/;
   return pattern.test(html)
-    ? html.replace(pattern, tag)
-    : html.replace('</head>', `    ${tag}\n  </head>`);
+    ? html.replace(pattern, () => tag)
+    : html.replace('</head>', () => `    ${tag}\n  </head>`);
 }
 
 export function replaceHtmlMetadata(
@@ -76,17 +77,21 @@ export function replaceHtmlMetadata(
     ogImage = GLOBAL_OG_IMAGE_PATH,
     noindex = false,
     jsonLd = null,
+    dropSchema = noindex,
     noscriptHtml = null,
+    previewHtml = null,
   }
 ) {
   const absoluteImage = new URL(ogImage, canonicalUrl).href;
   let html = templateHtml;
 
-  html = html.replace(/<title>[\s\S]*?<\/title>/, `<title>${escapeHtml(title)}</title>`);
+  html = html.replace(/<title>[\s\S]*?<\/title>/, () => `<title>${escapeHtml(title)}</title>`);
   html = replaceNamedMeta(html, 'name', 'description', description);
+  const serverRoute = previewHtml && !noindex
+    ? ` data-discovery-route="${escapeHtml(new URL(canonicalUrl).pathname)}"` : '';
   html = html.replace(
     /<link\s+rel="canonical"\s+href="[^"]*"\s*\/?>/,
-    `<link rel="canonical" href="${escapeHtml(canonicalUrl)}" />`
+    () => `<link rel="canonical" href="${escapeHtml(canonicalUrl)}"${serverRoute} />`
   );
   html = replaceNamedMeta(html, 'property', 'og:type', ogType);
   html = replaceNamedMeta(html, 'property', 'og:title', title);
@@ -100,15 +105,23 @@ export function replaceHtmlMetadata(
   html = replaceNamedMeta(html, 'name', 'twitter:image', absoluteImage);
   html = replaceNamedMeta(html, 'name', 'twitter:image:alt', title);
   html = setRobotsMeta(html, noindex);
-  html = replaceJsonLd(html, jsonLd);
+  html = dropSchema
+    ? html.replace(/<script type="application\/ld\+json">[\s\S]*?<\/script>/g, '')
+    : replaceJsonLd(html, jsonLd);
 
   if (noscriptHtml) {
     html = html.replace(
       /<noscript>[\s\S]*?<\/noscript>/,
-      `<noscript>\n${noscriptHtml}\n    </noscript>`
+      () => `<noscript>\n${noscriptHtml}\n    </noscript>`
     );
   }
 
+  if (previewHtml) {
+    html = html.replace(/<noscript>[\s\S]*?<\/noscript>/, '');
+    html = html.replace('<div id="root"></div>', () =>
+      `<div id="public-preview">${previewHtml}</div><div id="root" hidden></div>`
+    );
+  }
   return html;
 }
 
@@ -142,64 +155,121 @@ function writeRouteFiles(distDir, subpath, htmlContent) {
   writeFileSync(resolve(distDir, `${cleanSub}.html`), htmlContent, 'utf8');
 }
 
-function renderPromptsIndex(snapshot, siteUrl, templateHtml) {
-  const listItems = snapshot.prompts
-    .map(
-      (prompt) => `
-        <article>
-          <h2><a href="${escapeHtml(`${siteUrl}/p/${encodeURIComponent(prompt.id)}`)}">${escapeHtml(prompt.title)}</a></h2>
-          <p>${escapeHtml(buildPromptDescription(prompt))}</p>
-          <p>${escapeHtml(prompt.category)}${prompt.tagNames.length ? ` · ${escapeHtml(prompt.tagNames.join(', '))}` : ''}</p>
-        </article>`
-    )
-    .join('');
+function catalogItems(prompts, siteUrl) {
+  return prompts.map(prompt => `
+    <article class="card-base p-4">
+      <p class="text-xs text-muted">${escapeHtml(prompt.category)}</p>
+      <h2 class="mt-2 text-lg"><a class="text-accent" href="${siteUrl}/p/${encodeURIComponent(prompt.id)}">${escapeHtml(prompt.title)}</a></h2>
+      <p class="mt-2 text-sm text-muted">${escapeHtml(buildPromptDescription(prompt))}</p>
+    </article>`).join('');
+}
 
-  const noscriptHtml = `
-      <main>
-        <h1>Prompt Library — Prompt Kit</h1>
-        <p>Browse the current public prompt metadata index. Prompt content is available inside the application.</p>
-        <section>
-          <h2>Public prompts</h2>
-          ${
-            snapshot.prompts.length
-              ? listItems
-              : '<p>No public prompt metadata is currently listed. The next production build refreshes this index.</p>'
-          }
-        </section>
-        <p>${escapeHtml(PUBLIC_METADATA_NOTE)}</p>
-        <p><a href="/about">About Prompt Kit</a></p>
-      </main>
-  `.trim();
+function publicPreview(title, description, content) {
+  return `<main class="public-preview-content">
+    <nav aria-label="Prompt Kit" class="flex flex-wrap gap-4 text-accent">
+      <a href="/">Prompt Kit</a><a href="/prompts">指令庫</a><a href="/about">收錄標準</a>
+    </nav>
+    <h1 class="mt-6 text-2xl">${escapeHtml(title)}</h1>
+    ${description ? `<p class="mt-2 text-muted">${escapeHtml(description)}</p>` : ''}
+    ${content}
+  </main>`;
+}
 
+function breadcrumb(siteUrl, items) {
+  return {
+    '@type': 'BreadcrumbList',
+    itemListElement: items.map(([name, path], index) => ({
+      '@type': 'ListItem', position: index + 1, name, item: siteUrl + path,
+    })),
+  };
+}
+
+export function renderPromptsIndex(snapshot, siteUrl, templateHtml, { query = '', category = '' } = {}) {
+  const allPrompts = snapshot.prompts;
+  const search = query.trim().toLowerCase();
+  const prompts = allPrompts.filter(prompt => {
+    const inCategory = !category || prompt.category.toLowerCase() === category.toLowerCase();
+    return inCategory && (!search || [prompt.title, prompt.summary, ...prompt.tagNames]
+      .join(' ').toLowerCase().includes(search));
+  });
   const jsonLd = {
     '@context': 'https://schema.org',
-    '@type': 'CollectionPage',
-    '@id': `${siteUrl}/prompts#webpage`,
-    url: `${siteUrl}/prompts`,
-    name: 'Prompt Library — Prompt Kit',
-    description:
-      'A metadata index of publicly listed AI prompts maintained in Prompt Kit.',
-    inLanguage: 'zh-Hant',
-    mainEntity: {
-      '@type': 'ItemList',
-      numberOfItems: snapshot.prompts.length,
-      itemListElement: snapshot.prompts.map((prompt, index) => ({
-        '@type': 'ListItem',
-        position: index + 1,
-        name: prompt.title,
-        url: `${siteUrl}/p/${encodeURIComponent(prompt.id)}`,
-      })),
-    },
+    '@graph': [{
+      '@type': 'CollectionPage',
+      '@id': `${siteUrl}/prompts#webpage`,
+      url: `${siteUrl}/prompts`,
+      name: discovery.catalog.title,
+      description: discovery.catalog.description,
+      inLanguage: 'zh-Hant',
+      mainEntity: {
+        '@type': 'ItemList',
+        numberOfItems: prompts.length,
+        itemListElement: prompts.map((prompt, index) => ({
+          '@type': 'ListItem', position: index + 1, name: prompt.title,
+          url: `${siteUrl}/p/${encodeURIComponent(prompt.id)}`,
+        })),
+      },
+    }, breadcrumb(siteUrl, [['首頁', '/'], ['指令庫', '/prompts']])],
   };
-
   return replaceHtmlMetadata(templateHtml, {
-    title: 'Prompt Library — Prompt Kit',
-    description:
-      'Browse public AI prompt metadata, categories, and topics curated in Prompt Kit.',
+    ...discovery.catalog,
     canonicalUrl: `${siteUrl}/prompts`,
     jsonLd,
-    noscriptHtml,
+    previewHtml: publicPreview('公開 AI 指令庫', discovery.catalog.description, `
+      <form class="mt-4 flex flex-wrap gap-2" action="/prompts">
+        <label class="sr-only" for="discovery-query">搜尋指令</label>
+        <input class="input-base" id="discovery-query" name="q" value="${escapeHtml(query)}" placeholder="搜尋名稱、摘要或標籤">
+        ${category ? `<input type="hidden" name="category" value="${escapeHtml(category)}">` : ''}
+        <button class="btn-secondary">搜尋</button>
+      </form>
+      <section class="design-card-grid mt-6" aria-label="公開指令">
+        ${prompts.length ? catalogItems(prompts, siteUrl) : '<p>目前沒有符合條件的公開指令。</p>'}
+      </section>`),
   });
+}
+
+export function renderHome(snapshot, siteUrl, templateHtml) {
+  const featured = snapshot.prompts.filter(prompt => prompt.favorite)
+    .sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0) || a.id.localeCompare(b.id)).slice(0, 3);
+  return replaceHtmlMetadata(templateHtml, {
+    ...discovery.home,
+    canonicalUrl: siteUrl + '/',
+    jsonLd: {
+      '@context': 'https://schema.org',
+      '@graph': [
+        { '@type': 'WebSite', '@id': siteUrl + '/#website', name: 'Prompt Kit', url: siteUrl + '/',
+          potentialAction: { '@type': 'SearchAction', target: siteUrl + '/prompts?q={search_term_string}',
+            'query-input': 'required name=search_term_string' } },
+        { '@type': 'Organization', '@id': siteUrl + '/#organization', name: 'Prompt Kit', url: siteUrl + '/',
+          logo: siteUrl + '/logo.png', sameAs: ['https://github.com/James5-cell/prompt-kit'] },
+        { '@type': 'SoftwareApplication', '@id': siteUrl + '/#software', name: 'Prompt Kit', url: siteUrl + '/',
+          operatingSystem: 'Web', applicationCategory: 'UtilitiesApplication', description: discovery.home.description },
+      ],
+    },
+    previewHtml: publicPreview('找到实用指令，立即体验效果', discovery.home.description, `
+      ${featured.length ? `<section class="design-card-grid mt-6" aria-label="精選指令">${catalogItems(featured, siteUrl)}</section>` : ''}
+      <a class="btn-secondary mt-6" href="/prompts">瀏覽全部指令</a>`),
+  });
+}
+
+export function renderNotFound(templateHtml) {
+  return replaceHtmlMetadata(templateHtml, {
+    title: '頁面不存在 — Prompt Kit',
+    description: '這個網址目前沒有可公開閱讀的內容。',
+    canonicalUrl: DEFAULT_SITE_URL + '/',
+    noindex: true,
+    dropSchema: true,
+    previewHtml: publicPreview('頁面不存在', '這個網址目前沒有可公開閱讀的內容。', ''),
+  })
+    .replace(/<link rel="canonical"[^>]*>/, '')
+    .replace(/<script type="module"[^>]*>[\s\S]*?<\/script>/g, '');
+}
+
+export function promptLanguage(language) {
+  if (!language) return 'zh-Hant';
+  return {
+    english: 'en', 中文: 'zh-Hant', chinese: 'zh-Hant', 繁體中文: 'zh-Hant', 简体中文: 'zh-Hans',
+  }[language.toLowerCase()] || (/^[a-z]{2,3}(-[a-z0-9]{2,8})*$/i.test(language) ? language : 'zh-Hant');
 }
 
 function renderAbout(siteUrl, templateHtml) {
@@ -226,19 +296,16 @@ function renderAbout(siteUrl, templateHtml) {
   };
 
   return replaceHtmlMetadata(templateHtml, {
-    title: 'About Prompt Kit',
-    description:
-      'Learn how Prompt Kit organizes reusable AI prompts, public metadata, and local workflow tools.',
+    ...discovery.about,
     canonicalUrl: `${siteUrl}/about`,
     jsonLd,
-    noscriptHtml: `
-      <main>
-        <h1>About Prompt Kit</h1>
-        <p>Prompt Kit organizes reusable AI instructions into a searchable knowledge base and workflow workspace.</p>
-        <p>Public prompt pages expose metadata for discovery. Interactive prompt content remains inside the application.</p>
-        <p><a href="/prompts">Browse public prompts</a></p>
-      </main>
-    `.trim(),
+    previewHtml: publicPreview('關於 Prompt Kit', discovery.about.description, `
+      <section class="mt-6">
+        <h2 class="text-xl">收錄標準</h2>
+        <p class="mt-2">公開指令會說明用途、所需資料和使用環境。可先閱讀正文，再複製到適合的工具或使用站內試用。</p>
+        <p class="mt-2">引用請標明指令標題、Prompt Kit、公開詳情網址與頁面標示的更新日期。</p>
+        <p class="mt-4"><a href="/llms.txt">機器可讀指令索引</a></p>
+      </section>`),
   });
 }
 
@@ -254,12 +321,10 @@ function renderInternalRoute(templateHtml, siteUrl, route) {
   });
 }
 
-function renderPromptDetail(prompt, siteUrl, templateHtml) {
+export function renderPromptDetail(prompt, siteUrl, templateHtml, { includeBody = false } = {}) {
   const description = buildPromptDescription(prompt);
   const canonicalUrl = `${siteUrl}/p/${encodeURIComponent(prompt.id)}`;
-  const dateModified = prompt.updatedAt
-    ? new Date(prompt.updatedAt).toISOString()
-    : undefined;
+  const dateModified = prompt.updatedAt ? new Date(prompt.updatedAt).toISOString() : undefined;
   const jsonLd = {
     '@context': 'https://schema.org',
     '@type': 'Article',
@@ -267,33 +332,32 @@ function renderPromptDetail(prompt, siteUrl, templateHtml) {
     url: canonicalUrl,
     headline: prompt.title,
     description,
-    inLanguage: prompt.language || 'zh-Hant',
+    inLanguage: promptLanguage(prompt.language),
     articleSection: prompt.category,
     keywords: prompt.tagNames,
     dateModified,
     isPartOf: { '@id': `${siteUrl}/#website` },
-    publisher: { '@id': `${siteUrl}/#organization` },
+    publisher: { '@type': 'Organization', '@id': `${siteUrl}/#organization`, name: 'Prompt Kit' },
   };
-  const noscriptHtml = `
-      <main>
-        <article>
-          <h1>${escapeHtml(prompt.title)}</h1>
-          <p><strong>Category:</strong> ${escapeHtml(prompt.category)}</p>
-          ${prompt.tagNames.length ? `<p><strong>Topics:</strong> ${escapeHtml(prompt.tagNames.join(', '))}</p>` : ''}
-          <p>${escapeHtml(description)}</p>
-          <p>${escapeHtml(PUBLIC_METADATA_NOTE)}</p>
-          <p><a href="/prompts">Browse the public prompt index</a></p>
-        </article>
-      </main>
-  `.trim();
-
+  const preview = publicPreview(prompt.title, prompt.summary || description, `
+    <article class="mt-4">
+      <p class="text-muted">${escapeHtml(prompt.category)}${prompt.tagNames.length ? ` · ${escapeHtml(prompt.tagNames.join('、'))}` : ''}</p>
+      ${[['使用說明', prompt.usageNotes], ['準備資料', prompt.inputHint], ['預期結果', prompt.outputHint],
+        ['指令正文', includeBody ? prompt.content : '']].filter(([, value]) => value?.trim())
+        .map(([label, value]) => `<section class="mt-6"><h2 class="text-xl">${label}</h2><p class="public-preview-text mt-2">${escapeHtml(value)}</p></section>`).join('')}
+      ${dateModified ? `<p class="mt-4 text-muted">更新於 <time datetime="${dateModified}">${dateModified.slice(0, 10)}</time></p>` : ''}
+      ${includeBody ? '' : `<p class="mt-4 text-muted">${PUBLIC_METADATA_NOTE}</p>`}
+    </article>`);
   return replaceHtmlMetadata(templateHtml, {
     title: `${prompt.title} — Prompt Kit`,
     description,
     canonicalUrl,
     ogType: 'article',
-    jsonLd,
-    noscriptHtml,
+    jsonLd: { '@context': 'https://schema.org', '@graph': [
+      jsonLd,
+      breadcrumb(siteUrl, [['首頁', '/'], ['指令庫', '/prompts'], [prompt.title, `/p/${encodeURIComponent(prompt.id)}`]]),
+    ] },
+    previewHtml: preview,
   });
 }
 
@@ -353,6 +417,8 @@ export function prerenderFromSnapshot({
   const cleanSiteUrl = siteUrl.replace(/\/+$/, '');
 
   rmSync(resolve(distDir, 'p'), { recursive: true, force: true });
+
+  writeFileSync(resolve(distDir, '404.html'), renderNotFound(templateHtml), 'utf8');
 
   writeRouteFiles(
     distDir,

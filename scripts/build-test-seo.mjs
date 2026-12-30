@@ -9,6 +9,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { createServer } from 'vite';
 import { join } from 'node:path';
 import {
   buildSeoSnapshot,
@@ -28,6 +29,7 @@ import {
   writeMigrationPlan,
 } from './migrate-public-prompt-fields.mjs';
 import { prerenderFromSnapshot } from './prerender-prompts.mjs';
+import { writeLlmFeeds } from './generate-llms.mjs';
 
 const CONTENT_SENTINEL = 'PRIVATE_PROMPT_CONTENT_MUST_NOT_BE_EMBEDDED';
 const templateHtml = `<!doctype html>
@@ -352,7 +354,7 @@ function assertSitemapAndPrerender(tempRoot) {
     join(distDir, 'prompts/index.html'),
     'utf8'
   );
-  assert.match(zeroPromptsHtml, /No public prompt metadata is currently listed/);
+  assert.match(zeroPromptsHtml, /目前沒有符合條件的公開指令/);
   const zeroSitemap = generateSitemap({
     snapshotPath,
     outputPath: join(publicDir, 'sitemap-empty.xml'),
@@ -398,7 +400,13 @@ function assertSitemapAndPrerender(tempRoot) {
   assert.match(detailHtml, /A public summary for a published prompt/);
   assert.doesNotMatch(detailHtml, new RegExp(CONTENT_SENTINEL));
   assert.doesNotMatch(detailHtml, /articleBody/);
+  assert.match(detailHtml, /<div id="public-preview">/);
+  assert.match(detailHtml, /data-discovery-route="\/p\/published-one"/);
   assert.match(detailHtml, /Public prompt metadata is refreshed on each production build/);
+  writeLlmFeeds(distDir, snapshot);
+  const fullFeed = readFileSync(join(distDir, 'llms-full.txt'), 'utf8');
+  assert.match(fullFeed, /\[Published One\]\(https:\/\/www\.205011\.xyz\/p\/published-one\)/);
+  assert.doesNotMatch(fullFeed, /legacy-missing-fields|private-prompt|deleted-prompt/);
 
   const dashboardHtml = readFileSync(
     join(distDir, 'dashboard/index.html'),
@@ -423,11 +431,71 @@ function assertSitemapAndPrerender(tempRoot) {
   assert.match(firebaseApiBody.error, /Vercel/);
 }
 
+async function assertLiveDiscovery() {
+  const server = await createServer({ server: { middlewareMode: true, ws: false }, appType: 'custom' });
+  try {
+    const { createDiscoveryHandler } = await server.ssrLoadModule('/api/discovery.ts');
+    const publicPrompt = sanitizePublicPrompt(validDocuments[0].id, validDocuments[0].data);
+    assert(publicPrompt);
+    const current = new Map([[publicPrompt.id, {
+      ...publicPrompt,
+      favorite: true,
+      content: 'Test public body containing </script> and $&.',
+    }]]);
+    const route = createDiscoveryHandler({
+      list: async () => [...current.values()],
+      detail: async id => current.get(id) ?? null,
+      template: async () => templateHtml,
+    });
+    const request = (view, id, method = 'GET') => {
+      const url = new URL('https://www.205011.xyz/api/discovery');
+      url.searchParams.set('view', view);
+      if (id) url.searchParams.set('id', id);
+      return route(new Request(url, { method }));
+    };
+
+    const page = await request('detail', publicPrompt.id);
+    assert.equal(page.status, 200);
+    assert.equal(page.headers.get('cache-control'), 'no-store');
+    const body = await page.text();
+    assert.match(body, /Test public body containing &lt;\/script&gt; and \$&amp;/);
+    assert.match(body, /data-discovery-route="\/p\/published-one"/);
+    assert.doesNotMatch(body, new RegExp(CONTENT_SENTINEL));
+    assert.equal((await request('detail', publicPrompt.id, 'HEAD')).body, null);
+    assert.match(await (await request('home')).text(), /Published One/);
+    assert.match(await (await request('sitemap')).text(), /\/p\/published-one/);
+    assert.match(await (await request('full')).text(), /\[Published One\]/);
+
+    // A publication change is read by the next invocation, without a new build.
+    current.delete(publicPrompt.id);
+    const missing = await request('detail', publicPrompt.id);
+    assert.equal(missing.status, 404);
+    assert.match(missing.headers.get('x-robots-tag'), /noindex/);
+    assert.doesNotMatch(await missing.text(), /<link rel="canonical"/);
+    assert.doesNotMatch(await (await request('sitemap')).text(), /published-one/);
+    assert.doesNotMatch(await (await request('full')).text(), /Published One/);
+    assert.equal((await request('detail', '..')).status, 404);
+    assert.equal((await request('home', null, 'POST')).status, 405);
+
+    const unavailable = createDiscoveryHandler({
+      list: async () => { throw new Error('Unavailable'); },
+      detail: async () => { throw new Error('Unavailable'); },
+      template: async () => templateHtml,
+    });
+    const retry = await unavailable(new Request('https://www.205011.xyz/api/discovery?view=detail&id=published-one'));
+    assert.equal(retry.status, 503);
+    assert.equal(retry.headers.get('retry-after'), '60');
+  } finally {
+    await server.close();
+  }
+}
+
 async function main() {
   assertExplicitPublicContract();
   assertSnapshotSanitization();
   await assertStrictSnapshotFailures();
   assertMigrationPlanner();
+  await assertLiveDiscovery();
 
   const tempRoot = mkdtempSync(join(tmpdir(), 'prompt-kit-seo-'));
   try {
@@ -438,7 +506,7 @@ async function main() {
     rmSync(tempRoot, { recursive: true, force: true });
   }
 
-  console.log('[test:build] SEO snapshot, strict build, migration, sitemap, and prerender checks passed.');
+  console.log('[test:build] SEO snapshot, strict build, migration, sitemap, prerender, and live discovery checks passed.');
 }
 
 main().catch((error) => {

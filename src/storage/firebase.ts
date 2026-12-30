@@ -3,7 +3,11 @@
 
 import { initializeApp, type FirebaseOptions } from 'firebase/app';
 import {
-  getAuth,
+  initializeAuth,
+  indexedDBLocalPersistence,
+  browserLocalPersistence,
+  browserSessionPersistence,
+  browserPopupRedirectResolver,
   type Auth,
   GoogleAuthProvider,
   getIdTokenResult,
@@ -69,7 +73,10 @@ export function initFirebase(config?: FirebaseOptions): void {
     ) {
       app = initializeApp(configToUse);
       firestore = getFirestore(app);
-      auth = getAuth(app);
+      // Restore existing sessions without loading the OAuth iframe on page load.
+      auth = initializeAuth(app, {
+        persistence: [indexedDBLocalPersistence, browserLocalPersistence, browserSessionPersistence],
+      });
       isFirebaseEnabled = true;
       console.log('Firebase initialized successfully');
     } else {
@@ -107,7 +114,7 @@ export async function signInWithGoogle(): Promise<UserCredential> {
     throw new Error('Firebase Auth is not initialized');
   }
   const provider = new GoogleAuthProvider();
-  return await signInWithPopup(auth, provider);
+  return await signInWithPopup(auth, provider, browserPopupRedirectResolver);
 }
 
 export async function signOutFirebase(): Promise<void> {

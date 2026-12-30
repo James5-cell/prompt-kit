@@ -36,8 +36,9 @@ import { promptService } from '../services/promptService';
 import { tagService } from '../services/tagService';
 import { useAuth } from '../auth/AuthContext';
 import LoginModal from '../components/LoginModal';
-import { motion } from 'framer-motion';
 import SEOHead from '../components/SEOHead';
+import { usePublicPreview } from '../hooks/usePublicPreview';
+import discovery from '../config/publicDiscovery.json';
 import './PromptList.css';
 
 const TAG_SHOW_LIMIT = 7;
@@ -120,6 +121,7 @@ export default function PromptList() {
   );
   const [pendingTrialId, setPendingTrialId] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  usePublicPreview(!isLoading);
   const [loadError, setLoadError] = useState('');
   const [subscriptionAttempt, setSubscriptionAttempt] = useState(0);
   const { isAdmin, user, userEmail } = useAuth();
@@ -500,8 +502,7 @@ export default function PromptList() {
   return (
     <div className="prompt-list-page animate-fade-in">
       <SEOHead
-        title="Public Prompt Library — Prompt Kit"
-        description="Explore, search, filter, and execute high-quality, production-tested AI prompt templates for ChatGPT, Claude, Gemini, and LLM workflows."
+        {...discovery.catalog}
         keywords="Prompt Library, AI Prompts, 提示詞庫, ChatGPT Prompts, Claude Prompts, Gemini Prompts, Prompt Engineering"
         canonical="https://www.205011.xyz/prompts"
         ogImage="https://www.205011.xyz/og-image.png"
@@ -510,9 +511,9 @@ export default function PromptList() {
           '@graph': [
             {
               '@type': 'CollectionPage',
-              '@id': 'https://www.205011.xyz/prompts#collectionpage',
+              '@id': 'https://www.205011.xyz/prompts#webpage',
               'url': 'https://www.205011.xyz/prompts',
-              'name': 'Public Prompt Library — Prompt Kit',
+              'name': discovery.catalog.title,
               'description': 'Browsable catalog of production-tested AI prompts for ChatGPT, Claude, Gemini, and LLM workflows.',
               'isPartOf': { '@id': 'https://www.205011.xyz/#website' }
             },
@@ -822,7 +823,7 @@ export default function PromptList() {
             const AdminStatusIcon = adminStatus?.icon;
 
             return (
-              <motion.div
+              <div
                 key={prompt.id}
                 className="prompt-card-v2"
               >
@@ -1043,7 +1044,7 @@ export default function PromptList() {
                     )}
                   </div>
                 </div>
-              </motion.div>
+              </div>
             );
           })
         ) : (

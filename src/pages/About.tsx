@@ -2,6 +2,8 @@ import { Link } from 'react-router-dom';
 import { Icon as RiIcon } from '@iconify/react';
 import { ICON_SIZE } from '../config/iconSizes';
 import SEOHead from '../components/SEOHead';
+import { usePublicPreview } from '../hooks/usePublicPreview';
+import discovery from '../config/publicDiscovery.json';
 import './About.css';
 
 const usageModes = [
@@ -25,11 +27,11 @@ const steps = [
 ];
 
 export default function About() {
+  usePublicPreview(true);
   return (
     <div className="about-page animate-fade-in">
       <SEOHead
-        title="关于 Prompt Kit — 收录标准与使用指南"
-        description="了解 Prompt Kit 的指令收录标准、三种使用方式，以及从搜索到试用、复制和调整的完整流程。"
+        {...discovery.about}
         canonical="https://www.205011.xyz/about"
         ogImage="https://www.205011.xyz/og-image.png"
         jsonLd={{
@@ -39,7 +41,7 @@ export default function About() {
               '@type': 'AboutPage',
               '@id': 'https://www.205011.xyz/about#aboutpage',
               'url': 'https://www.205011.xyz/about',
-              'name': '关于 Prompt Kit — 收录标准与使用指南',
+              'name': discovery.about.title,
               'description': 'Prompt Kit 的指令收录标准、使用方式与工作流程。',
               'isPartOf': { '@id': 'https://www.205011.xyz/#website' },
             },
@@ -77,7 +79,7 @@ export default function About() {
             <RiIcon icon="ri:book-shelf-line" width={ICON_SIZE.md} height={ICON_SIZE.md} />
             <span>浏览指令库</span>
           </Link>
-          <Link to="/dashboard" className="action-btn btn-secondary-cta">
+          <Link to="/" className="action-btn btn-secondary-cta">
             <RiIcon icon="ri:search-line" width={ICON_SIZE.md} height={ICON_SIZE.md} />
             <span>首页搜索</span>
           </Link>
@@ -140,6 +142,7 @@ export default function About() {
             <RiIcon icon="ri:arrow-right-up-line" width={ICON_SIZE.sm} height={ICON_SIZE.sm} />
           </a>
         </div>
+        <p className="privacy-note">引用指令时，请附上标题、Prompt Kit、公开详情网址和页面标示的更新日期。</p>
         <p className="privacy-note">API Key 保存在浏览器本地；除非主动运行指令，否则不会发送到外部模型服务。</p>
       </section>
     </div>

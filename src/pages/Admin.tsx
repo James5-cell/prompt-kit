@@ -336,6 +336,7 @@ export default function Admin() {
   return (
     <div className="admin-page">
       <SEOHead
+        noindex
         title="Admin Console — 管理後台"
         description="Prompt Kit 平台管理後台，系統健康度監控與權限配置。"
         canonical="https://www.205011.xyz/admin"

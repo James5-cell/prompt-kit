@@ -234,6 +234,7 @@ export default function PromptEditor() {
   return (
     <div className="prompt-editor">
       <SEOHead
+        noindex
         title={isNew ? '新建指令 — Prompt Kit' : '编辑指令 — Prompt Kit'}
         description="记录指令内容，并按需补充展示与试用信息。"
         canonical={isNew ? 'https://www.205011.xyz/prompts/new' : `https://www.205011.xyz/prompts/${id}`}

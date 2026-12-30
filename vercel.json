@@ -2,7 +2,7 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": "vite",
   "installCommand": "npm ci",
-  "buildCommand": "npm run build",
+  "buildCommand": "npm run build:offline && node scripts/prepare-vercel-discovery.mjs",
   "outputDirectory": "dist",
   "rewrites": [
     {
@@ -10,8 +10,36 @@
       "destination": "/api/nvidia/v1/chat/completions"
     },
     {
-      "source": "/((?!(?:api|_nvidia|assets|mascot)(?:/|$)).*)",
-      "destination": "/"
+      "source": "/",
+      "destination": "/api/discovery?view=home"
+    },
+    {
+      "source": "/prompts",
+      "destination": "/api/discovery?view=catalog"
+    },
+    {
+      "source": "/p/:id",
+      "destination": "/api/discovery?view=detail&id=:id"
+    },
+    {
+      "source": "/sitemap.xml",
+      "destination": "/api/discovery?view=sitemap"
+    },
+    {
+      "source": "/llms.txt",
+      "destination": "/api/discovery?view=index"
+    },
+    {
+      "source": "/llms-full.txt",
+      "destination": "/api/discovery?view=full"
+    },
+    {
+      "source": "/prompts/:id/run",
+      "destination": "/workspace"
+    },
+    {
+      "source": "/prompts/:id",
+      "destination": "/workspace"
     }
   ],
   "headers": [
@@ -158,6 +186,15 @@
           "value": "noindex, nofollow"
         }
       ]
+    },
+    {
+      "source": "/workspace",
+      "headers": [
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex, nofollow"
+        }
+      ]
     }
   ],
   "functions": {
@@ -175,6 +212,9 @@
     },
     "api/admin/platform-config.ts": {
       "maxDuration": 30
+    },
+    "api/discovery.ts": {
+      "maxDuration": 15
     }
   },
   "cleanUrls": true

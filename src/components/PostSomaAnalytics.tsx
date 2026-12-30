@@ -64,6 +64,7 @@ export default function PostSomaAnalytics() {
   const lastTrackedPathRef = useRef<string | null>(null);
   const lastUmamiPathRef = useRef<string | null>(null);
   const [umamiReady, setUmamiReady] = useState(false);
+  const [canLoadTrackers, setCanLoadTrackers] = useState(false);
 
   const env = import.meta.env;
   const isProduction = env.PROD;
@@ -89,7 +90,27 @@ export default function PostSomaAnalytics() {
     'https://pulse.postsoma-2050.website/pulse.js';
 
   useEffect(() => {
-    if (!isProduction || typeof window === 'undefined') return;
+    if (!isProduction || isLocalHostname(window.location.hostname)) return;
+    const schedule = () => {
+      if ('requestIdleCallback' in window) {
+        const idle = window.requestIdleCallback(() => setCanLoadTrackers(true), { timeout: 2_000 });
+        return () => window.cancelIdleCallback(idle);
+      }
+      const timeout = setTimeout(() => setCanLoadTrackers(true), 500);
+      return () => clearTimeout(timeout);
+    };
+    if (document.readyState === 'complete') return schedule();
+    let cancel: (() => void) | undefined;
+    const loaded = () => { cancel = schedule(); };
+    window.addEventListener('load', loaded, { once: true });
+    return () => {
+      window.removeEventListener('load', loaded);
+      cancel?.();
+    };
+  }, [isProduction]);
+
+  useEffect(() => {
+    if (!canLoadTrackers || !isProduction || typeof window === 'undefined') return;
     if (isLocalHostname(window.location.hostname)) return;
 
     const hasRollup = isValidGaId(rollupGaId);
@@ -149,6 +170,7 @@ export default function PostSomaAnalytics() {
     }
 
   }, [
+    canLoadTrackers,
     isProduction,
     rollupGaId,
     projectGaId,
@@ -157,7 +179,7 @@ export default function PostSomaAnalytics() {
   ]);
 
   useEffect(() => {
-    if (!isProduction || isLocalHostname(window.location.hostname) || !umamiWebsiteId || !umamiScriptUrl) return;
+    if (!canLoadTrackers || !isProduction || isLocalHostname(window.location.hostname) || !umamiWebsiteId || !umamiScriptUrl) return;
     if (window.umami) { setUmamiReady(true); return; }
 
     let script = document.getElementById('postsoma-umami-script');
@@ -174,10 +196,10 @@ export default function PostSomaAnalytics() {
     const ready = () => setUmamiReady(Boolean(window.umami));
     script.addEventListener('load', ready);
     return () => script.removeEventListener('load', ready);
-  }, [isProduction, umamiWebsiteId, umamiScriptUrl]);
+  }, [canLoadTrackers, isProduction, umamiWebsiteId, umamiScriptUrl]);
 
   useEffect(() => {
-    if (!isProduction || typeof window === 'undefined') return;
+    if (!canLoadTrackers || !isProduction || typeof window === 'undefined') return;
     if (isLocalHostname(window.location.hostname)) return;
     const analyticsPath = trackedPage(location.pathname);
     if (!analyticsPath) {
@@ -202,7 +224,7 @@ export default function PostSomaAnalytics() {
         cognitive_layer: cognitiveLayer,
       });
     }
-  }, [isProduction, location.pathname, projectName, cognitiveLayer, umamiReady]);
+  }, [canLoadTrackers, isProduction, location.pathname, projectName, cognitiveLayer, umamiReady]);
 
   return null;
 }

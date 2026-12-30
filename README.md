@@ -87,15 +87,13 @@ For an eligible legacy record, the migration sets a missing `visibility` to `pub
 
 Apply reads that exact reviewed file and does not query for a new plan. Each write uses the document `updateTime` recorded in the reviewed plan as a Firestore precondition. A concurrent edit aborts the atomic batch, so the plan must be generated and reviewed again.
 
-## SEO build behavior
+## Public discovery
 
-The build snapshot contains public title, summary, category, language, tags, update time, and visibility fields. Prompt content is not copied into the snapshot, JSON-LD, sitemap, or prerendered fallback body.
+Vercel serves the homepage, catalog, public prompt details, sitemap, and Markdown feeds from the current Firestore publication state. These routes use `api/discovery.ts`. A public detail includes its readable instructions in the initial HTML. An unpublished or unknown prompt returns 404. If the data store is unavailable, the handler returns 503 so crawlers can retry.
 
-Public prompt detail pages use the stored summary for their description. If a summary is absent, the build creates a metadata-only description from the title, category, and tags. Public metadata refreshes on the next production build. The interactive app continues to enforce current Firestore visibility at runtime.
+Public detail responses use `no-store`. The homepage, unfiltered catalog, sitemap, and feeds can be cached at Vercel for 60 seconds. SEO metadata appears in the initial HTML and is updated when the reader navigates inside the app.
 
-The root page remains public and indexable. `/dashboard` and `/settings` receive both prerendered `noindex, nofollow` metadata and response-header protection. Other internal workspaces are also excluded from the sitemap.
-
-Vercel serves hashed files under `/assets/` with a one-year immutable cache. HTML, `robots.txt`, `sitemap.xml`, and unhashed public files use short cache lifetimes. Firebase Hosting applies the same short-cache approach for its static demo.
+Standalone builds retain metadata-only snapshots for local and static use. They exclude instruction bodies from generated files. The Vercel build uses the offline build to package the SPA shell and loads production data at request time. Firebase Hosting remains a noindex static demo.
 
 ## Deployment
 

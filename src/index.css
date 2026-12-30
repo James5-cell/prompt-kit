@@ -35,6 +35,23 @@ body {
   height: 100vh;
 }
 
+.public-preview-content {
+  width: 100%;
+  max-width: var(--layout-wide);
+  margin-inline: auto;
+  padding: var(--space-400) var(--grid-margin);
+  overflow-wrap: anywhere;
+}
+
+.public-preview-content:has(> article) {
+  max-width: var(--layout-narrow);
+}
+
+.public-preview-text {
+  white-space: pre-wrap;
+  line-height: var(--leading-reading);
+}
+
 /* Custom Scrollbars */
 ::-webkit-scrollbar {
   width: var(--size-6);

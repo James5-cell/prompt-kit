@@ -4,6 +4,8 @@ import { db } from './storage/db';
 import { initFirebase } from './storage/firebase';
 import { AuthProvider } from './auth/AuthContext';
 import PageErrorBoundary from './components/PageErrorBoundary';
+import SEOHead from './components/SEOHead';
+import breakpoints from './design/breakpoints.json';
 const Layout = lazy(() => import('./components/Layout'));
 const PromptKitMascot = lazy(() => import('./mascot/Mascot'));
 const PromptList = lazy(() => import('./pages/PromptList'));
@@ -46,13 +48,30 @@ function AppShell() {
 
   useEffect(() => {
     void db.init().catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    const viewport = window.matchMedia(`(min-width: ${breakpoints.m}px)`);
     const show = () => setShowMascot(true);
-    if ('requestIdleCallback' in window) {
-      const idle = window.requestIdleCallback(show, { timeout: 2000 });
-      return () => window.cancelIdleCallback(idle);
+    let cancelIdle: (() => void) | undefined;
+    function updateMascot() {
+      cancelIdle?.();
+      if (!viewport.matches) {
+        setShowMascot(false);
+      } else if ('requestIdleCallback' in window) {
+        const idle = window.requestIdleCallback(show, { timeout: 2000 });
+        cancelIdle = () => window.cancelIdleCallback(idle);
+      } else {
+        const timer = setTimeout(show, 1000);
+        cancelIdle = () => clearTimeout(timer);
+      }
     }
-    const timer = setTimeout(show, 1000);
-    return () => clearTimeout(timer);
+    updateMascot();
+    viewport.addEventListener('change', updateMascot);
+    return () => {
+      cancelIdle?.();
+      viewport.removeEventListener('change', updateMascot);
+    };
   }, []);
 
   return (
@@ -81,7 +100,7 @@ function AppShell() {
                   <Route path="/dev-library" element={<DevLibrary />} />
                   <Route path="/ai-insights" element={<AIInsights />} />
                   <Route path="/about" element={<About />} />
-                  <Route path="*" element={<div className="p-8"><h1 className="text-xl">页面不存在</h1><a href="/dashboard" className="btn-primary mt-4 inline-block">返回指令库首页</a></div>} />
+                  <Route path="*" element={<div className="p-8"><SEOHead title="頁面不存在" noindex /><h1 className="text-xl">页面不存在</h1><a href="/dashboard" className="btn-primary mt-4 inline-block">返回指令库首页</a></div>} />
                 </Routes>
               </Suspense>
             </ConditionalLayout>

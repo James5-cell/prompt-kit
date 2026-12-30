@@ -25,7 +25,7 @@ const colors = Object.fromEntries(Object.entries(palette).map(([name, token]) =>
 
 /** @type {import('tailwindcss').Config} */
 export default {
-  content: ['./index.html', './src/**/*.{js,ts,jsx,tsx}'],
+  content: ['./index.html', './src/**/*.{js,ts,jsx,tsx}', './scripts/prerender-prompts.mjs'],
   theme: {
     screens: Object.fromEntries(Object.entries(breakpoints).map(([name, width]) => [name, `${width}px`])),
     spacing,

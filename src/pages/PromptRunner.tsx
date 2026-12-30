@@ -523,6 +523,7 @@ function Runner() {
   return (
     <>
       <SEOHead
+        noindex
         title={`${prompt.title} — Prompt Runner`}
         description={`Evaluate and run the AI prompt: ${prompt.title}. Preview: ${prompt.content.substring(0, 100)}...`}
         canonical={`https://www.205011.xyz/prompts/${id}/run`}

@@ -1,4 +1,4 @@
-import { Helmet } from 'react-helmet-async';
+import { useLayoutEffect } from 'react';
 import { useLocation } from 'react-router-dom';
 
 interface SEOHeadProps {
@@ -41,42 +41,52 @@ export default function SEOHead({
   const canonicalUrl = toAbsoluteUrl(canonical || location.pathname);
   const fullOgImage = toAbsoluteUrl(ogImage);
 
-  return (
-    <Helmet>
-      {/* Basic Metadata */}
-      <title>{fullTitle}</title>
-      <meta name="description" content={description} />
-      {keywords && <meta name="keywords" content={keywords} />}
-      <meta name="robots" content={noindex ? 'noindex, nofollow' : 'index, follow'} />
-      <link rel="canonical" href={canonicalUrl} />
+  useLayoutEffect(() => {
+    const initialCanonical = document.head.querySelector('link[data-discovery-route]');
+    if (!noindex && initialCanonical?.getAttribute('data-discovery-route') === location.pathname) return;
+    initialCanonical?.removeAttribute('data-discovery-route');
+    document.title = fullTitle;
 
-      {/* Open Graph */}
-      <meta property="og:type" content={ogType} />
-      <meta property="og:site_name" content="Prompt Kit" />
-      <meta property="og:locale" content="zh_TW" />
-      <meta property="og:title" content={fullTitle} />
-      <meta property="og:description" content={description} />
-      <meta property="og:url" content={canonicalUrl} />
-      <meta property="og:image" content={fullOgImage} />
-      <meta property="og:image:secure_url" content={fullOgImage} />
-      <meta property="og:image:type" content="image/png" />
-      <meta property="og:image:width" content="1200" />
-      <meta property="og:image:height" content="630" />
-      <meta property="og:image:alt" content={fullTitle} />
+    function updateTag(tag: string, key: string, name: string, attribute: string, value: string) {
+      const selector = `${tag}[${key}="${name}"]`;
+      const [existing, ...duplicates] = document.head.querySelectorAll(selector);
+      duplicates.forEach(element => element.remove());
+      const element = existing ?? document.head.appendChild(document.createElement(tag));
+      element.setAttribute(key, name);
+      element.setAttribute(attribute, value);
+    }
 
-      {/* Twitter */}
-      <meta name="twitter:card" content="summary_large_image" />
-      <meta name="twitter:title" content={fullTitle} />
-      <meta name="twitter:description" content={description} />
-      <meta name="twitter:image" content={fullOgImage} />
-      <meta name="twitter:image:alt" content={fullTitle} />
+    for (const [name, value] of Object.entries({
+      description, keywords, robots: noindex ? 'noindex, nofollow' : 'index, follow',
+      'twitter:card': 'summary_large_image',
+      'twitter:title': fullTitle, 'twitter:description': description,
+      'twitter:image': fullOgImage, 'twitter:image:alt': fullTitle,
+    })) {
+      updateTag('meta', 'name', name, 'content', value);
+    }
 
-      {/* Dynamic JSON-LD Structured Data */}
-      {jsonLd && (
-        <script type="application/ld+json">
-          {JSON.stringify(jsonLd)}
-        </script>
-      )}
-    </Helmet>
-  );
+    updateTag('link', 'rel', 'canonical', 'href', canonicalUrl);
+
+    for (const [name, value] of Object.entries({
+      'og:type': ogType, 'og:site_name': 'Prompt Kit', 'og:locale': 'zh_TW',
+      'og:title': fullTitle, 'og:description': description, 'og:url': canonicalUrl,
+      'og:image': fullOgImage, 'og:image:secure_url': fullOgImage,
+      'og:image:type': 'image/png', 'og:image:width': '1200', 'og:image:height': '630',
+      'og:image:alt': fullTitle,
+    })) {
+      updateTag('meta', 'property', name, 'content', value);
+    }
+
+    const [existing, ...duplicates] = document.head.querySelectorAll('script[type="application/ld+json"]');
+    duplicates.forEach(element => element.remove());
+    if (jsonLd) {
+      const schema = existing ?? document.head.appendChild(document.createElement('script'));
+      schema.setAttribute('type', 'application/ld+json');
+      schema.textContent = JSON.stringify(jsonLd);
+    } else {
+      existing?.remove();
+    }
+  }, [canonicalUrl, description, fullOgImage, fullTitle, jsonLd, keywords, location.pathname, noindex, ogType]);
+
+  return null;
 }

@@ -28,7 +28,7 @@ export default function ResourcePage({
 
   return (
     <div className={`resource-page resource-page--${accent}`}>
-      <SEOHead title={seoTitle} description={description} canonical={canonical} />
+      <SEOHead noindex title={seoTitle} description={description} canonical={canonical} />
       <h1>{name}</h1>
       <section className="resource-panel card-base">
         <header className="resource-panel-heading">

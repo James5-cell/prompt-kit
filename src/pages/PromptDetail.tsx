@@ -24,6 +24,7 @@ import { useAuth } from '../auth/AuthContext';
 import LoginModal from '../components/LoginModal';
 import ReactMarkdown from 'react-markdown';
 import SEOHead from '../components/SEOHead';
+import { usePublicPreview } from '../hooks/usePublicPreview';
 import './PromptDetail.css';
 
 const PromptMarkdown = memo(ReactMarkdown);
@@ -40,6 +41,7 @@ export default function PromptDetail() {
   const { userEmail, isAdmin } = useAuth();
   const [prompt, setPrompt] = useState<Prompt | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  usePublicPreview(!isLoading);
   const [notFound, setNotFound] = useState(false);
   const [loadError, setLoadError] = useState(false);
   const [copyError, setCopyError] = useState(false);
@@ -198,6 +200,7 @@ export default function PromptDetail() {
   if (notFound || !prompt) {
     return (
       <div className="detail-not-found">
+        <SEOHead title="指令暫不可用" noindex />
         <div className="detail-not-found-icon">
           <RiIcon icon="ri:search-eye-line" width={ICON_SIZE.xxl} height={ICON_SIZE.xxl} style={{ opacity: 0.5 }} />
         </div>
@@ -292,34 +295,12 @@ export default function PromptDetail() {
               'headline': prompt.title,
               'description': prompt.summary || '查看這條公開指令的使用方式、輸入要求和示例。',
               'inLanguage': prompt.language === 'english' ? 'en' : 'zh-Hant',
-              'author': {
-                '@type': 'Person',
-                'name': 'James5-cell'
-              },
               'publisher': {
                 '@id': 'https://www.205011.xyz/#organization'
               },
-              'datePublished': prompt.createdAt ? new Date(prompt.createdAt).toISOString() : new Date().toISOString(),
-              'dateModified': prompt.updatedAt ? new Date(prompt.updatedAt).toISOString() : new Date().toISOString(),
+              'datePublished': prompt.createdAt ? new Date(prompt.createdAt).toISOString() : undefined,
+              'dateModified': prompt.updatedAt ? new Date(prompt.updatedAt).toISOString() : undefined,
               'articleSection': categoryMeta.label
-            },
-            {
-              '@type': 'HowTo',
-              '@id': `https://www.205011.xyz/p/${prompt.id}#howto`,
-              'name': `How to use ${prompt.title}`,
-              'description': prompt.summary || 'Execute this prompt in ChatGPT, Claude, Gemini or Prompt Kit workbench.',
-              'step': [
-                {
-                  '@type': 'HowToStep',
-                  'name': 'Copy Prompt',
-                  'text': 'Copy the structured prompt text from Prompt Kit.'
-                },
-                {
-                  '@type': 'HowToStep',
-                  'name': 'Execute in LLM Engine',
-                  'text': 'Paste into target AI model or run directly using Prompt Kit multi-model executor.'
-                }
-              ]
             },
             {
               '@type': 'BreadcrumbList',

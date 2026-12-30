@@ -144,6 +144,7 @@ export default function Settings() {
   return (
     <div className="settings-page">
       <SEOHead
+        noindex
         title="模型设置 — Prompt Kit"
         description="使用 API URL、API Key 与 Model 配置个人模型连接。"
         canonical="https://www.205011.xyz/settings"

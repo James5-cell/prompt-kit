@@ -32,7 +32,7 @@ export default function Layout({ children }: LayoutProps) {
           <Link to="/" className="brand-link" aria-label="Prompt Kit 首页">
             <img
               className="brand-mark"
-              src="/favicon.svg"
+              src="/favicon.png"
               alt=""
               width="30"
               height="30"

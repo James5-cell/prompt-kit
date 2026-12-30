@@ -1,0 +1,14 @@
+{
+  "home": {
+    "title": "Prompt Kit — AI 提示詞庫與工作流工具",
+    "description": "查找翻譯、寫作、學習與研發的 AI 指令。每條指令標明使用條件、所需資料與可用的試用方式。"
+  },
+  "catalog": {
+    "title": "公開 AI 指令庫 — Prompt Kit",
+    "description": "依用途、分類與使用條件查找可重用的 AI 提示詞，查看指令正文、使用說明與範例。"
+  },
+  "about": {
+    "title": "關於 Prompt Kit — 指令收錄標準與使用指南",
+    "description": "了解 Prompt Kit 的指令收錄標準、如何閱讀和試用指令，以及如何引用公開指令頁。"
+  }
+}

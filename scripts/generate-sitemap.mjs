@@ -15,11 +15,7 @@ const ROOT_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 export const DEFAULT_SITE_URL = 'https://www.205011.xyz';
 export const DEFAULT_SITEMAP_PATH = resolve(ROOT_DIR, 'public/sitemap.xml');
 
-const STATIC_ROUTES = [
-  { path: '/', priority: '1.0', changefreq: 'weekly' },
-  { path: '/prompts', priority: '0.9', changefreq: 'daily' },
-  { path: '/about', priority: '0.8', changefreq: 'monthly' },
-];
+const STATIC_ROUTES = ['/', '/prompts', '/about'];
 
 function escapeXml(value) {
   return String(value)
@@ -30,56 +26,23 @@ function escapeXml(value) {
     .replace(/'/g, '&apos;');
 }
 
-function toDate(value) {
-  const date = new Date(value);
-  return Number.isNaN(date.getTime())
-    ? new Date().toISOString().slice(0, 10)
-    : date.toISOString().slice(0, 10);
-}
-
-function renderUrlEntry({
-  url,
-  lastmod,
-  changefreq,
-  priority,
-}) {
+function renderUrlEntry(url, lastmod) {
   return [
     '  <url>',
     `    <loc>${escapeXml(url)}</loc>`,
-    `    <lastmod>${lastmod}</lastmod>`,
-    `    <changefreq>${changefreq}</changefreq>`,
-    `    <priority>${priority}</priority>`,
+    ...(lastmod ? [`    <lastmod>${lastmod}</lastmod>`] : []),
     '  </url>',
   ].join('\n');
 }
 
-export function buildSitemapXml(
-  snapshot,
-  {
-    siteUrl = DEFAULT_SITE_URL,
-    now = new Date().toISOString(),
-  } = {}
-) {
+export function buildSitemapXml(snapshot, { siteUrl = DEFAULT_SITE_URL } = {}) {
   const cleanSiteUrl = siteUrl.replace(/\/+$/, '');
-  const buildDate = toDate(now);
-
-  const staticEntries = STATIC_ROUTES.map((route) =>
-    renderUrlEntry({
-      url: `${cleanSiteUrl}${route.path}`,
-      lastmod: buildDate,
-      changefreq: route.changefreq,
-      priority: route.priority,
-    })
-  );
-
-  const promptEntries = snapshot.prompts.map((prompt) =>
-    renderUrlEntry({
-      url: `${cleanSiteUrl}/p/${encodeURIComponent(prompt.id)}`,
-      lastmod: toDate(prompt.updatedAt || now),
-      changefreq: 'weekly',
-      priority: '0.8',
-    })
-  );
+  const staticEntries = STATIC_ROUTES.map(route => renderUrlEntry(cleanSiteUrl + route));
+  const promptEntries = snapshot.prompts.map(prompt => {
+    const date = new Date(prompt.updatedAt);
+    const lastmod = prompt.updatedAt > 0 && Number.isFinite(date.getTime()) ? date.toISOString() : '';
+    return renderUrlEntry(`${cleanSiteUrl}/p/${encodeURIComponent(prompt.id)}`, lastmod);
+  });
 
   return [
     '<?xml version="1.0" encoding="UTF-8"?>',
@@ -98,10 +61,9 @@ export function generateSitemap({
     'sitemap.xml'
   ),
   siteUrl = process.env.SEO_SITE_URL || DEFAULT_SITE_URL,
-  now = new Date().toISOString(),
 } = {}) {
   const snapshot = readSeoSnapshot(snapshotPath);
-  const xml = buildSitemapXml(snapshot, { siteUrl, now });
+  const xml = buildSitemapXml(snapshot, { siteUrl });
   mkdirSync(dirname(outputPath), { recursive: true });
   writeFileSync(outputPath, xml, 'utf8');
   return { outputPath, snapshot, xml };

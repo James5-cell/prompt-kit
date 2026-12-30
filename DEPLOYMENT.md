@@ -22,7 +22,7 @@ Configure these values in the Vercel project as appropriate. Do not commit servi
 | `FIREBASE_PROJECT_ID` | Optional project override, defaults to the existing Prompt Kit project |
 | `VITE_FIREBASE_CONFIG` | Public Firebase Web App JSON when using a staging project. Match the Firebase project used by the API and build. |
 
-`VERCEL_ENV=production` makes the SEO build strict. A missing Firebase build credential or failed prompt query stops that production build.
+The standalone `build:production` command checks Firebase credentials and the public metadata query. Vercel packages the SPA offline and needs the server-side credential when processing live data requests.
 
 ## Trial quotas
 
@@ -99,7 +99,7 @@ Use the Vercel Git integration or an authenticated Vercel CLI session. The repos
 npm run deploy
 ```
 
-It maps to `vercel --prod`. The CLI must already be installed and authenticated, and the checkout must be linked to the intended Vercel project. The build command remains `npm run build`, so Vercel production automatically uses strict SEO mode.
+It maps to `vercel --prod`. The CLI must be authenticated and the checkout linked to the intended project. Vercel uses an offline build to package the SPA and uses the existing server-side Firebase credential to read current public data at request time.
 
 Publish order:
 
@@ -127,11 +127,9 @@ Vercel and Firebase cache hashed Vite assets under `/assets/` for one year with 
 
 ## SEO publication behavior
 
-The sitemap and prerender scripts consume one shared metadata snapshot. The snapshot omits prompt content. Prompt detail fallback bodies and JSON-LD also omit prompt content.
+The Vercel public discovery function serves current public pages, the sitemap, and the Markdown feeds from the same Firestore visibility contract. Prompt bodies are sent on public detail requests after checking current visibility. Those detail responses use `no-store`. Discovery lists can be cached at Vercel for 60 seconds. A missing or unpublished detail returns 404. A data-store failure returns 503 with `Retry-After`.
 
-Public prompt metadata changes, including publication and revocation, become visible in static crawler output after the next Vercel production build. The interactive application checks current Firestore visibility at runtime. Public metadata refresh availability is intentionally shown in prerendered prompt fallback copy.
-
-The root page is public. `/dashboard` and `/settings` are noindex, as are the other internal workspaces. A valid public snapshot with zero prompts writes a static-only sitemap and zero detail pages.
+The offline and standalone builds still generate a metadata-only snapshot for static checks. The Vercel packaging step retains a template with resolved asset URLs and lets runtime routes handle public content. `/dashboard`, settings, the editor, and other internal routes remain noindex.
 
 ## CI
 
@@ -139,15 +137,25 @@ The root page is public. `/dashboard` and `/settings` are noindex, as are the ot
 
 ## Verification after publishing
 
-Check the deployed canonical domain for these behaviors.
+Run the public discovery check against the canonical domain after the discovery cache has refreshed.
+
+```bash
+npx playwright install --only-shell chromium
+npm run check:discovery
+```
+
+The check compares the initial catalog HTML, sitemap, and full Markdown index, then requests every listed detail and two missing URLs. Pass `-- --expected-count <count>` when the current published count is known. Use `-- --origin <preview-origin>` for an accessible Vercel preview; the expected canonical host remains `https://www.205011.xyz`.
+
+Check the remaining deployment behaviors as part of the release.
 
 | Check | Expected result |
 | --- | --- |
 | `/` | Public page without a global noindex header |
 | `/dashboard` and `/settings` | `noindex, nofollow` metadata and response header |
 | `/api/*` | Same-origin function response from Vercel |
-| `/sitemap.xml` | Static routes plus only explicit public prompt URLs |
-| `/p/:id` | Metadata-only fallback, no prompt body, no `articleBody` |
+| `/sitemap.xml` | Core routes and current public prompt URLs |
+| `/p/:id` | Public prompt body and self-canonical in initial HTML. Missing or unpublished IDs return 404. |
+| `/llms.txt` and `/llms-full.txt` | Markdown links and summaries for current public prompts |
 | `/robots.txt` | Canonical sitemap listed and APIs disallowed. Workspace pages remain crawlable so crawlers can read noindex. |
 | `/assets/*` | One-year immutable cache |
 | HTML, sitemap, robots, icons | Short-lived or revalidated cache |
@@ -158,4 +166,4 @@ Check the deployed canonical domain for these behaviors.
 
 Keep the strict Firestore rules and new indexes during rollback. Roll back Vercel only to a release with the matching public queries and funded API controls. If no compatible release exists, put the site into maintenance and disable platform-funded trial traffic while preparing a fixed build. Revoke old public AI deployments or rotate their platform keys as part of cutover.
 
-Public pages watch the server for unpublish events. Static artifacts carry public metadata only and refresh on the next production build. Rebuild when previously published metadata must be withdrawn. Cloud-mode clients do not load legacy records from the IndexedDB prompt store. The store can contain old local-only prompts, so bulk deletion should follow a reviewed local export.
+Public pages watch for unpublish events. Vercel detail requests check the current state on every request. Discovery lists reflect changes within their cache lifetime. Cloud-mode clients do not load legacy records from the IndexedDB prompt store. The store can contain old local-only prompts, so bulk deletion should follow a reviewed local export.

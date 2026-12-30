@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdir } from 'node:fs/promises';
+import { mkdir, readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { chromium } from 'playwright';
@@ -44,7 +44,7 @@ const prompts = [
 }));
 
 const pages = [
-  { route: '/', name: 'home', ready: '.design-card-grid > article' },
+  { route: '/', name: 'home', ready: '#root .design-card-grid > article' },
   { route: '/dashboard', name: 'dashboard', ready: '.design-card-grid > article' },
   { route: '/prompts', name: 'catalog', ready: '.prompt-card-v2' },
   { route: '/p/visual-translation', name: 'detail', ready: '.detail-title' },
@@ -139,6 +139,13 @@ try {
   assert(server.httpServer, 'Vite did not start an HTTP server.');
   const origin = 'http://127.0.0.1:' + server.httpServer.address().port;
   browser = await chromium.launch({ channel: process.env.PLAYWRIGHT_CHANNEL || undefined });
+  const { createDiscoveryHandler } = await server.ssrLoadModule('/api/discovery.ts');
+  const template = await server.transformIndexHtml('/', await readFile('index.html', 'utf8'));
+  const discovery = createDiscoveryHandler({
+    template: async () => template,
+    list: async () => prompts,
+    detail: async id => prompts.find(prompt => prompt.id === id) ?? null,
+  });
   const failures = [];
   for (const width of widths) {
     const context = await browser.newContext({
@@ -149,6 +156,18 @@ try {
     await context.route('**/*', async route => {
       const url = new URL(route.request().url());
       if (url.origin !== origin) return route.abort();
+      const detailId = url.pathname === '/p/visual-translation' ? 'visual-translation' : null;
+      const view = url.pathname === '/' ? 'home' : url.pathname === '/prompts' ? 'catalog' : detailId ? 'detail' : null;
+      if (view && route.request().resourceType() === 'document') {
+        url.searchParams.set('view', view);
+        if (detailId) url.searchParams.set('id', detailId);
+        const response = await discovery(new Request(url));
+        return route.fulfill({
+          status: response.status,
+          headers: Object.fromEntries(response.headers),
+          body: await response.text(),
+        });
+      }
       if (identity && url.pathname === '/src/auth/AuthContext.tsx') {
         return route.fulfill({ contentType: 'application/javascript', body: authFixture(identity) });
       }
@@ -176,8 +195,13 @@ try {
       try {
         identity = screen.identity;
         runtimeErrors.length = 0;
-        await page.goto(origin + screen.route);
+        const response = await page.goto(origin + screen.route);
         await page.locator(screen.ready).first().waitFor({ state: 'visible' });
+        if (['home', 'catalog', 'detail'].includes(screen.name)) {
+          assert.equal(response?.status(), 200);
+          assert.equal(await page.locator('#public-preview').count(), 0, 'React replaces the initial public preview.');
+          assert.equal(await page.locator('head link[rel="canonical"]').count(), 1, 'Public pages expose one canonical link.');
+        }
         await capture(page, screen.name, width);
 
         if (screen.name === 'home') {
